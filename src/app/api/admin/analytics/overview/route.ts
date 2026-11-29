@@ -1,8 +1,10 @@
+// src/app/api/admin/analytics/overview/route.ts
 import { NextRequest } from "next/server";
 import { resolveSession } from "@/server/session";
 import { fail, ok, serverError, readSessionToken } from "@/server/http";
 import { adminIdentity } from "@/server/store/admin";
 import { SUPABASE_URL, SUPABASE_KEY } from "@/server/env";
+import { getComparisonRange, formatISODate, type ComparisonMode, PRESET_RANGES, calculateDelta } from "@/lib/analytics";
 
 export const dynamic = "force-dynamic";
 
@@ -17,97 +19,30 @@ function headers() {
 }
 
 async function rpc(fn: string, args: Record<string, unknown>): Promise<any> {
-  const res = await fetch(`${rest()}/rpc/${fn}`, {
-    method: "POST",
-    headers: headers(),
-    body: JSON.stringify(args),
-    cache: "no-store"
-  });
-  if (!res.ok) return null;
-  const text = await res.text();
-  if (!text) return null;
-  try { return JSON.parse(text); } catch { return null; }
+  try {
+    const res = await fetch(`${rest()}/rpc/${fn}`, {
+      method: "POST", headers: headers(), body: JSON.stringify(args), cache: "no-store"
+    });
+    if (!res.ok) return null;
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  } catch { return null; }
 }
 
-interface Insight {
-  kind: "success" | "warning" | "info" | "danger";
-  title: string;
-  detail: string;
-  metric?: string;
-}
-
-function generateInsights(comparison: any[], referrers: any[], countries: any[], topGrowing: any[]): Insight[] {
-  const insights: Insight[] = [];
-  const map = new Map(comparison.map((r: any) => [r.metric, r]));
-  
-  const views = map.get("total_views");
-  const unique = map.get("unique_visitors");
-  const newVis = map.get("new_visitors");
-  
-  // Growth insights
-  if (views && Math.abs(Number(views.change_pct)) >= 20) {
-    const up = Number(views.change_pct) > 0;
-    insights.push({
-      kind: up ? "success" : "danger",
-      title: up ? "Traffic is surging" : "Traffic is declining",
-      detail: `Total views ${up ? "grew" : "dropped"} ${Math.abs(Number(views.change_pct))}% vs the previous period (${Number(views.current_value).toLocaleString()} vs ${Number(views.previous_value).toLocaleString()}).`,
-      metric: "total_views"
-    });
-  }
-  
-  if (newVis && Number(newVis.change_pct) <= -15) {
-    insights.push({
-      kind: "warning",
-      title: "New visitors are falling",
-      detail: `New visitor count dropped ${Math.abs(Number(newVis.change_pct))}%. Check acquisition channels and landing pages.`,
-      metric: "new_visitors"
-    });
-  }
-  
-  // Top referrer insight
-  if (referrers.length > 0 && referrers[0].views > 50) {
-    const top = referrers[0];
-    insights.push({
-      kind: "info",
-      title: `Top traffic source: ${top.source}`,
-      detail: `${Number(top.views).toLocaleString()} views from ${top.source} (${Number(top.unique_visitors).toLocaleString()} unique). Consider doubling down here.`,
-      metric: "referrer"
-    });
-  }
-  
-  // Top country insight
-  if (countries.length > 0 && countries[0].views > 100) {
-    const top = countries[0];
-    insights.push({
-      kind: "info",
-      title: `Biggest audience: ${top.country}`,
-      detail: `${Number(top.views).toLocaleString()} views from ${top.country}. Consider localized marketing.`,
-      metric: "country"
-    });
-  }
-  
-  // Top growing track
-  if (topGrowing.length > 0 && Number(topGrowing[0].growth_pct) >= 50) {
-    const t = topGrowing[0];
-    insights.push({
-      kind: "success",
-      title: `Breakout track: "${t.title}"`,
-      detail: `By ${t.artist_name} — up ${Number(t.growth_pct)}% (${Number(t.current_views).toLocaleString()} views this period). Consider featuring it.`,
-      metric: "growing_track"
-    });
-  }
-  
-  // Low traffic warning
-  if (views && Number(views.current_value) < 100 && Number(views.previous_value) < 100) {
-    insights.push({
-      kind: "warning",
-      title: "Platform is still quiet",
-      detail: `Only ${Number(views.current_value).toLocaleString()} views this period. Focus on creator acquisition and content promotion.`,
-      metric: "total_views"
-    });
-  }
-  
-  return insights.slice(0, 5); // Cap at 5 insights
+async function fetchRangeStats(from: Date, to: Date) {
+  const res = await fetch(
+    `${rest()}/daily_stats?day=gte.${formatISODate(from)}&day=lte.${formatISODate(to)}&select=total_views,unique_visitors,new_visitors,plays,signups`,
+    { headers: headers(), cache: "no-store" }
+  );
+  const rows = (await res.json().catch(() => [])) as any[];
+  return rows.reduce((acc: any, row: any) => {
+    acc.total_views = (acc.total_views || 0) + (row.total_views || 0);
+    acc.unique_visitors = (acc.unique_visitors || 0) + (row.unique_visitors || 0);
+    acc.new_visitors = (acc.new_visitors || 0) + (row.new_visitors || 0);
+    acc.plays = (acc.plays || 0) + (row.plays || 0);
+    acc.signups = (acc.signups || 0) + (row.signups || 0);
+    return acc;
+  }, {});
 }
 
 export async function GET(req: NextRequest) {
@@ -116,73 +51,65 @@ export async function GET(req: NextRequest) {
     const { profile } = await adminIdentity(viewer?.id ?? null);
     if (!profile) return fail("Admin access required.", 403, "forbidden");
 
-    // Parse date range from query (default: last 30 days)
-    const days = Number(req.nextUrl.searchParams.get("days") ?? 30);
-    const to = new Date();
-    const from = new Date(to.getTime() - days * 24 * 60 * 60 * 1000);
+    const searchParams = req.nextUrl.searchParams;
+    const presetKey = searchParams.get("preset") || "last30";
+    const customFrom = searchParams.get("from");
+    const customTo = searchParams.get("to");
+    const compare = (searchParams.get("compare") as ComparisonMode) || "none";
 
-    // Run all queries in parallel
-    const [trend, comparison, referrers, countries, topGrowing] = await Promise.all([
-      // Site-wide daily trend
-      (async () => {
-        const res = await fetch(
-          `${rest()}/daily_stats?day=gte.${from.toISOString().split("T")[0]}&day=lte.${to.toISOString().split("T")[0]}&select=day,total_views,unique_visitors,plays`,
-          { headers: headers(), cache: "no-store" }
-        );
-        if (!res.ok) return [];
-        const rows = await res.json();
-        const trendMap = new Map<string, any>();
-        for (const r of rows) {
-          if (!trendMap.has(r.day)) trendMap.set(r.day, { date: r.day, views: 0, unique: 0, plays: 0 });
-          const e = trendMap.get(r.day);
-          e.views += r.total_views || 0;
-          e.unique += r.unique_visitors || 0;
-          e.plays += r.plays || 0;
-        }
-        return Array.from(trendMap.values()).sort((a, b) => a.date.localeCompare(b.date));
-      })(),
-      
-      // Period comparison
-      rpc("get_period_comparison", { p_from: from.toISOString(), p_to: to.toISOString() }),
-      
-      // Referrer breakdown
+    // 1. Determine primary range
+    let from = new Date();
+    let to = new Date();
+    if (customFrom && customTo) {
+      from = new Date(customFrom);
+      to = new Date(customTo);
+    } else if (PRESET_RANGES[presetKey]) {
+      from = PRESET_RANGES[presetKey].from;
+      to = PRESET_RANGES[presetKey].to;
+    } else {
+      const days = parseInt(searchParams.get("days") || "30", 10);
+      to = new Date();
+      from = new Date(to.getTime() - days * 24 * 60 * 60 * 1000);
+    }
+
+    // 2. Determine comparison range
+    let compFrom = from;
+    let compTo = to;
+    if (compare !== "none") {
+      const comp = getComparisonRange(from, to, compare);
+      compFrom = comp.from;
+      compTo = comp.to;
+    }
+
+    // 3. Fetch data in parallel
+    const [currentStats, compStats, referrers, countries, topGrowing] = await Promise.all([
+      fetchRangeStats(from, to),
+      compare !== "none" ? fetchRangeStats(compFrom, compTo) : Promise.resolve({}),
       rpc("get_referrer_breakdown", { p_from: from.toISOString(), p_to: to.toISOString() }),
-      
-      // Country breakdown
       rpc("get_country_breakdown", { p_from: from.toISOString(), p_to: to.toISOString() }),
-      
-      // Top growing tracks
       rpc("get_top_growing_tracks", { p_from: from.toISOString(), p_to: to.toISOString() })
     ]);
 
-    // Generate automated insights
-    const insights = generateInsights(
-      comparison ?? [],
-      referrers ?? [],
-      countries ?? [],
-      topGrowing ?? []
-    );
-
-    // Build summary from comparison
-    const summary: any = {};
-    for (const r of comparison ?? []) {
-      summary[r.metric] = {
-        current: Number(r.current_value),
-        previous: Number(r.previous_value),
-        changePct: Number(r.change_pct)
+    // 4. Calculate deltas
+    const summary: Record<string, any> = {};
+    const metrics = ["total_views", "unique_visitors", "new_visitors", "plays", "signups"];
+    for (const metric of metrics) {
+      const currentVal = currentStats[metric] || 0;
+      const prevVal = compStats[metric] || 0;
+      summary[metric] = {
+        current: currentVal,
+        previous: prevVal,
+        changePct: calculateDelta(currentVal, prevVal)
       };
     }
 
     return ok({
-      days,
-      from: from.toISOString(),
-      to: to.toISOString(),
+      range: { from: formatISODate(from), to: formatISODate(to), label: PRESET_RANGES[presetKey]?.label || "Custom" },
+      comparison: compare !== "none" ? { from: formatISODate(compFrom), to: formatISODate(compTo) } : null,
       summary,
-      trend: trend ?? [],
       referrers: referrers ?? [],
       countries: countries ?? [],
-      topGrowing: topGrowing ?? [],
-      insights
+      topGrowing: topGrowing ?? []
     });
   } catch (err) {
     return serverError(err, "Could not load admin analytics.");

@@ -15,6 +15,7 @@ import { useStore, useToast } from "@/lib/store";
 import { avatarUrl, coverUrl } from "@/lib/covers";
 import { formatCount, timeAgo } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/ui";
+import { DateRangePicker } from "@/components/ui/date-range-picker";
 
 /* ══════════════ types ══════════════ */
 
@@ -819,7 +820,10 @@ function Overlay({ children }: { children: React.ReactNode }) {
 /* ══════════════ insights tab ══════════════ */
 
 function InsightsTab() {
-  const [days, setDays] = useState(30);
+  const [preset, setPreset] = useState("last30");
+  const [compare, setCompare] = useState<"none" | "previous" | "yoy">("previous");
+  const [customRange, setCustomRange] = useState<{ from: string; to: string } | null>(null);
+  
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -828,7 +832,16 @@ function InsightsTab() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/admin/analytics/overview?days=${days}`, { cache: "no-store" });
+      const params = new URLSearchParams();
+      params.set("compare", compare);
+      if (customRange) {
+        params.set("from", customRange.from);
+        params.set("to", customRange.to);
+      } else {
+        params.set("preset", preset);
+      }
+
+      const res = await fetch(`/api/admin/analytics/overview?${params.toString()}`, { cache: "no-store" });
       const d = await res.json().catch(() => ({}));
       if (d?.ok) setData(d);
       else setError(d?.error ?? "Could not load insights.");
@@ -836,15 +849,15 @@ function InsightsTab() {
       setError("Network error.");
     }
     setLoading(false);
-  }, [days]);
+  }, [preset, compare, customRange]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const fmt = (n: number) => formatCount(n);
+  const fmt = (n: number) => n.toLocaleString();
   const pct = (n: number) => {
     if (n === 0) return { label: "—", tone: "neutral" };
     const sign = n > 0 ? "+" : "";
-    const tone = n > 10 ? "up" : n < -10 ? "down" : "neutral";
+    const tone = n > 0 ? "up" : "down";
     return { label: `${sign}${n.toFixed(1)}%`, tone };
   };
 
@@ -853,14 +866,23 @@ function InsightsTab() {
       <div className="adm-head">
         <div>
           <h1 className="adm-h1">Decision <span>center</span></h1>
-          <p className="adm-sub">Traffic, acquisition, and automated insights to guide your next move.</p>
+          <p className="adm-sub">
+            Traffic, acquisition, and automated insights. 
+            {data?.comparison && (
+              <span className="ml-2 text-[#fbbf24] font-semibold">
+                Comparing {data.range.label} vs {data.comparison.from} to {data.comparison.to}
+              </span>
+            )}
+          </p>
         </div>
         <div className="adm-head-right">
-          <div className="adm-range" role="tablist" aria-label="Date range">
-            {[7, 30, 90].map((d) => (
-              <button key={d} role="tab" aria-selected={days === d} className={`adm-range-btn${days === d ? " on" : ""}`} onClick={() => setDays(d)}>{d}d</button>
-            ))}
-          </div>
+          <DateRangePicker 
+            preset={preset} 
+            compare={compare} 
+            onPresetChange={(p) => { setPreset(p); setCustomRange(null); }}
+            onCompareChange={setCompare}
+            onCustomRange={(from, to) => { setCustomRange({ from, to }); setPreset("custom"); }}
+          />
           <button className="adm-btn" onClick={load} disabled={loading}>
             <RefreshCw size={14} className={loading ? "adm-spin" : ""} /> Refresh
           </button>
