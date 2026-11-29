@@ -30,19 +30,15 @@ async function rpc(fn: string, args: Record<string, unknown>): Promise<any> {
 }
 
 async function fetchRangeStats(from: Date, to: Date) {
-  const res = await fetch(
-    `${rest()}/daily_stats?day=gte.${formatISODate(from)}&day=lte.${formatISODate(to)}&select=total_views,unique_visitors,new_visitors,plays,signups`,
-    { headers: headers(), cache: "no-store" }
-  );
-  const rows = (await res.json().catch(() => [])) as any[];
-  return rows.reduce((acc: any, row: any) => {
-    acc.total_views = (acc.total_views || 0) + (row.total_views || 0);
-    acc.unique_visitors = (acc.unique_visitors || 0) + (row.unique_visitors || 0);
-    acc.new_visitors = (acc.new_visitors || 0) + (row.new_visitors || 0);
-    acc.plays = (acc.plays || 0) + (row.plays || 0);
-    acc.signups = (acc.signups || 0) + (row.signups || 0);
-    return acc;
-  }, {});
+  const rows = await rpc("get_range_totals", { p_from: from.toISOString(), p_to: to.toISOString() });
+  const r = Array.isArray(rows) ? rows[0] : rows;
+  return {
+    total_views: Number(r?.total_views ?? 0),
+    unique_visitors: Number(r?.unique_visitors ?? 0),
+    new_visitors: Number(r?.new_visitors ?? 0),
+    plays: 0,
+    signups: Number(r?.signups ?? 0)
+  };
 }
 
 export async function GET(req: NextRequest) {
@@ -82,12 +78,14 @@ export async function GET(req: NextRequest) {
     }
 
     // 3. Fetch data in parallel
-    const [currentStats, compStats, referrers, countries, topGrowing] = await Promise.all([
+    const [currentStats, compStats, referrers, countries, topGrowing, creatorHealth, retention] = await Promise.all([
       fetchRangeStats(from, to),
       compare !== "none" ? fetchRangeStats(compFrom, compTo) : Promise.resolve({}),
       rpc("get_referrer_breakdown", { p_from: from.toISOString(), p_to: to.toISOString() }),
       rpc("get_country_breakdown", { p_from: from.toISOString(), p_to: to.toISOString() }),
-      rpc("get_top_growing_tracks", { p_from: from.toISOString(), p_to: to.toISOString() })
+      rpc("get_top_growing_tracks", { p_from: from.toISOString(), p_to: to.toISOString() }),
+      rpc("get_creator_health", { p_from: from.toISOString(), p_to: to.toISOString() }),
+      rpc("get_retention_metrics", { p_from: from.toISOString(), p_to: to.toISOString() })
     ]);
 
     // 4. Calculate deltas
@@ -99,6 +97,7 @@ export async function GET(req: NextRequest) {
       summary[metric] = {
         current: currentVal,
         previous: prevVal,
+        hasBaseline: prevVal > 0,
         changePct: calculateDelta(currentVal, prevVal)
       };
     }
@@ -109,7 +108,9 @@ export async function GET(req: NextRequest) {
       summary,
       referrers: referrers ?? [],
       countries: countries ?? [],
-      topGrowing: topGrowing ?? []
+      topGrowing: topGrowing ?? [],
+      creatorHealth: creatorHealth?.[0] ?? { active_creators: 0, dormant_creators: 0, top_creators: [] },
+      retention: retention?.[0] ?? { dau: 0, wau: 0, mau: 0, active_in_range: 0, returning_in_range: 0, return_rate_pct: 0, return_rate_7d: 0, return_rate_30d: 0 }
     });
   } catch (err) {
     return serverError(err, "Could not load admin analytics.");

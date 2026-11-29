@@ -1,8 +1,6 @@
-// src/components/ui/date-range-picker.tsx
 "use client";
 
 import React, { useState } from "react";
-import { Calendar, ChevronDown } from "lucide-react";
 import { PRESET_RANGES, type ComparisonMode } from "@/lib/analytics";
 
 interface DateRangePickerProps {
@@ -15,73 +13,46 @@ interface DateRangePickerProps {
 
 export function DateRangePicker({ preset, compare, onPresetChange, onCompareChange, onCustomRange }: DateRangePickerProps) {
   const [showCustom, setShowCustom] = useState(false);
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
-
-  const handleCustomSubmit = () => {
-    if (customFrom && customTo && onCustomRange) {
-      onCustomRange(customFrom, customTo);
-      setShowCustom(false);
-    }
-  };
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
 
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      {/* Preset Dropdown */}
-      <div className="relative">
-        <select
-          value={showCustom ? "custom" : preset}
-          onChange={(e) => {
-            if (e.target.value === "custom") setShowCustom(true);
-            else onPresetChange(e.target.value);
-          }}
-          className="h-9 pl-3 pr-8 rounded-lg border border-[#2c2447] bg-[#130f22] text-[#f3eeff] text-sm font-semibold cursor-pointer appearance-none focus:outline-none focus:border-[#8b5cf6]"
-        >
-          {Object.entries(PRESET_RANGES).map(([key, range]) => (
-            <option key={key} value={key}>{range.label}</option>
-          ))}
-          <option value="custom">Custom Range...</option>
-        </select>
-        <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7a6f9c] pointer-events-none" />
-      </div>
+    <div className="adm-drp">
+      <select
+        className="adm-select"
+        value={showCustom ? "custom" : preset}
+        onChange={(e) => {
+          if (e.target.value === "custom") setShowCustom(true);
+          else { setShowCustom(false); onPresetChange(e.target.value); }
+        }}
+        aria-label="Date range"
+      >
+        {Object.entries(PRESET_RANGES).map(([key, range]) => (
+          <option key={key} value={key}>{range.label}</option>
+        ))}
+        <option value="custom">Custom range…</option>
+      </select>
 
-      {/* Custom Range Inputs */}
       {showCustom && (
-        <div className="flex items-center gap-2 bg-[#130f22] border border-[#2c2447] rounded-lg p-1.5 animate-in fade-in slide-in-from-top-2">
-          <input
-            type="date"
-            value={customFrom}
-            onChange={(e) => setCustomFrom(e.target.value)}
-            className="bg-transparent text-sm text-[#f3eeff] focus:outline-none"
-          />
-          <span className="text-[#7a6f9c] text-xs">to</span>
-          <input
-            type="date"
-            value={customTo}
-            onChange={(e) => setCustomTo(e.target.value)}
-            className="bg-transparent text-sm text-[#f3eeff] focus:outline-none"
-          />
-          <button onClick={handleCustomSubmit} className="ml-2 px-3 py-1 bg-[#8b5cf6] hover:bg-[#7c3aed] text-white text-xs font-bold rounded-md transition-colors">
+        <span className="adm-drp-custom">
+          <input type="date" className="adm-input" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From date" />
+          <span className="adm-drp-to">to</span>
+          <input type="date" className="adm-input" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
+          <button
+            className="adm-btn primary sm"
+            disabled={!from || !to}
+            onClick={() => { if (from && to && onCustomRange) { onCustomRange(from, to); setShowCustom(false); } }}
+          >
             Apply
           </button>
-        </div>
+        </span>
       )}
 
-      {/* Comparison Toggle */}
-      <div className="h-6 w-px bg-[#2c2447] mx-1" />
-      
-      <div className="relative">
-        <select
-          value={compare}
-          onChange={(e) => onCompareChange(e.target.value as ComparisonMode)}
-          className="h-9 pl-3 pr-8 rounded-lg border border-[#2c2447] bg-[#130f22] text-[#f3eeff] text-sm font-semibold cursor-pointer appearance-none focus:outline-none focus:border-[#8b5cf6]"
-        >
-          <option value="none">No comparison</option>
-          <option value="previous">vs Previous Period</option>
-          <option value="yoy">vs Year Over Year</option>
-        </select>
-        <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7a6f9c] pointer-events-none" />
-      </div>
+      <select className="adm-select" value={compare} onChange={(e) => onCompareChange(e.target.value as ComparisonMode)} aria-label="Comparison">
+        <option value="none">No comparison</option>
+        <option value="previous">vs previous period</option>
+        <option value="yoy">vs last year</option>
+      </select>
     </div>
   );
 }

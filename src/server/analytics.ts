@@ -90,6 +90,22 @@ export function getVisitorInfo(req: Request, path: string): VisitorInfo {
    TRACKING FUNCTIONS
    ══════════════════════════════════════════════════════════════ */
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Resolve the real user id from the session cookie (never trust a raw token as an id). */
+async function resolveViewerId(req: Request): Promise<string | null> {
+  try {
+    const cookie = req.headers.get("cookie") ?? "";
+    const m = /(?:^|;\s*)session=([^;]+)/.exec(cookie);
+    if (!m) return null;
+    const { resolveSession } = await import("./session");
+    const viewer = await resolveSession(decodeURIComponent(m[1]));
+    return viewer?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Record a track view. Fire-and-forget — never throws.
  *
@@ -109,10 +125,14 @@ export async function recordTrackView(
   viewerId?: string | null
 ): Promise<void> {
   try {
+    // Rule: Opt-out respected (DNT header)
+    if (req.headers.get("dnt") === "1") return;
+
     const info = getVisitorInfo(req, `/track/${trackId}`);
+    const vid = viewerId && UUID_RE.test(viewerId) ? viewerId : await resolveViewerId(req);
     await rpc("record_track_view", {
       p_track_id: trackId,
-      p_viewer_id: viewerId ?? null,
+      p_viewer_id: vid,
       p_ip: info.ip,
       p_ua: info.ua,
       p_referer: info.referer,
@@ -138,9 +158,10 @@ export async function recordProfileView(
 ): Promise<void> {
   try {
     const info = getVisitorInfo(req, `/profile/${profileId}`);
+    const vid = viewerId && UUID_RE.test(viewerId) ? viewerId : await resolveViewerId(req);
     await rpc("record_profile_view", {
       p_profile_id: profileId,
-      p_viewer_id: viewerId ?? null,
+      p_viewer_id: vid,
       p_ip: info.ip,
       p_ua: info.ua,
       p_referer: info.referer,

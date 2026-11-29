@@ -128,9 +128,9 @@ function Spark({ points, tone }: { points: number[]; tone: string }) {
   );
 }
 
-function StatTile({ icon, label, value, tone, foot, delta, spark }: {
+function StatTile({ icon, label, value, tone, foot, delta, spark, deltaLabel }: {
   icon: React.ReactNode; label: string; value: number; tone: string;
-  foot?: string; delta?: number; spark?: number[];
+  foot?: string; delta?: number; spark?: number[]; deltaLabel?: string;
 }) {
   return (
     <div className="adm-stat" style={{ ["--tone" as any]: tone }}>
@@ -140,7 +140,11 @@ function StatTile({ icon, label, value, tone, foot, delta, spark }: {
       </div>
       <div className="adm-stat-num"><CountUp value={value} /></div>
       <div className="adm-stat-foot">
-        {delta !== undefined && delta > 0 && <span className="adm-stat-delta">+{delta} today</span>}
+        {delta !== undefined && delta !== 0 && (
+          <span className="adm-stat-delta" style={delta < 0 ? { color: "var(--red)" } : undefined}>
+            {delta > 0 ? "+" : ""}{delta}{deltaLabel ?? " today"}
+          </span>
+        )}
         {foot && <span>{foot}</span>}
       </div>
       {spark && <Spark points={spark} tone={tone} />}
@@ -820,6 +824,7 @@ function Overlay({ children }: { children: React.ReactNode }) {
 /* ══════════════ insights tab ══════════════ */
 
 function InsightsTab() {
+  const [dashboard, setDashboard] = useState<"growth" | "content" | "acquisition" | "creators" | "retention">("growth");
   const [preset, setPreset] = useState("last30");
   const [compare, setCompare] = useState<"none" | "previous" | "yoy">("previous");
   const [customRange, setCustomRange] = useState<{ from: string; to: string } | null>(null);
@@ -854,12 +859,6 @@ function InsightsTab() {
   useEffect(() => { void load(); }, [load]);
 
   const fmt = (n: number) => n.toLocaleString();
-  const pct = (n: number) => {
-    if (n === 0) return { label: "—", tone: "neutral" };
-    const sign = n > 0 ? "+" : "";
-    const tone = n > 0 ? "up" : "down";
-    return { label: `${sign}${n.toFixed(1)}%`, tone };
-  };
 
   return (
     <>
@@ -867,15 +866,15 @@ function InsightsTab() {
         <div>
           <h1 className="adm-h1">Decision <span>center</span></h1>
           <p className="adm-sub">
-            Traffic, acquisition, and automated insights. 
+            Actionable insights to guide your next move.
             {data?.comparison && (
-              <span className="ml-2 text-[#fbbf24] font-semibold">
-                Comparing {data.range.label} vs {data.comparison.from} to {data.comparison.to}
+              <span style={{ marginLeft: 8, color: "var(--amber)", fontWeight: 700 }}>
+                (Comparing {data.range.label} vs {data.comparison.from} to {data.comparison.to})
               </span>
             )}
           </p>
         </div>
-        <div className="adm-head-right">
+        <div className="adm-head-right" style={{ flexDirection: "column", alignItems: "flex-end", gap: "12px" }}>
           <DateRangePicker 
             preset={preset} 
             compare={compare} 
@@ -883,9 +882,23 @@ function InsightsTab() {
             onCompareChange={setCompare}
             onCustomRange={(from, to) => { setCustomRange({ from, to }); setPreset("custom"); }}
           />
-          <button className="adm-btn" onClick={load} disabled={loading}>
-            <RefreshCw size={14} className={loading ? "adm-spin" : ""} /> Refresh
-          </button>
+          <div className="adm-chips">
+            {([
+              { id: "growth", label: "Growth Overview" },
+              { id: "content", label: "Content Performance" },
+              { id: "acquisition", label: "Acquisition Channels" },
+              { id: "creators", label: "Creator Health" },
+              { id: "retention", label: "Retention & Loyalty" }
+            ] as const).map((tab) => (
+              <button 
+                key={tab.id} 
+                className={`adm-chip${dashboard === tab.id ? " on" : ""}`} 
+                onClick={() => setDashboard(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -896,172 +909,217 @@ function InsightsTab() {
           actions={<button className="adm-btn primary" onClick={load}><RefreshCw size={14} /> Retry</button>} />
       ) : data ? (
         <>
-          {/* Automated Insights */}
-          {data.insights && data.insights.length > 0 && (
-            <section className="adm-panel adm-insights-panel">
-              <div className="adm-panel-head">
-                <h2 className="adm-panel-title"><Sparkles size={16} /> Automated insights</h2>
-                <span className="adm-panel-note">{data.insights.length} signals</span>
+          {/* ═══ DASHBOARD 1: GROWTH OVERVIEW ═══ */}
+          {dashboard === "growth" && (
+            <>
+              <div className="adm-stats">
+                <StatTile icon={<Users size={14} />} label="Total Visitors" value={data.summary.unique_visitors.current} tone="var(--cyan)"
+                  delta={compare !== "none" && data.summary.unique_visitors.hasBaseline ? Math.round(data.summary.unique_visitors.changePct) : undefined}
+                  deltaLabel="% vs prev"
+                  foot={compare === "none" ? "unique browsers/devices" : data.summary.unique_visitors.hasBaseline ? `${fmt(data.summary.unique_visitors.previous)} prev period` : "no baseline in prev period"} />
+                <StatTile icon={<UserPlus size={14} />} label="New Visitors" value={data.summary.new_visitors.current} tone="var(--lime)"
+                  delta={compare !== "none" && data.summary.new_visitors.hasBaseline ? Math.round(data.summary.new_visitors.changePct) : undefined}
+                  deltaLabel="% vs prev"
+                  foot={compare === "none" ? "first-time visitors" : data.summary.new_visitors.hasBaseline ? `${fmt(data.summary.new_visitors.previous)} prev period` : "no baseline in prev period"} />
+                <StatTile icon={<TrendingUp size={14} />} label="Total Views" value={data.summary.total_views.current} tone="var(--violet)"
+                  delta={compare !== "none" && data.summary.total_views.hasBaseline ? Math.round(data.summary.total_views.changePct) : undefined}
+                  deltaLabel="% vs prev"
+                  foot={compare === "none" ? "track + profile pages" : data.summary.total_views.hasBaseline ? `${fmt(data.summary.total_views.previous)} prev period` : "no baseline in prev period"} />
               </div>
-              <div className="adm-insights-grid">
-                {data.insights.map((ins: any, i: number) => (
-                  <div key={i} className={`adm-insight adm-insight-${ins.kind}`}>
-                    <div className="adm-insight-head">
-                      <span className="adm-insight-dot" />
-                      <strong>{ins.title}</strong>
-                    </div>
-                    <p>{ins.detail}</p>
+              {data.retention && (
+                <section className="adm-panel">
+                  <div className="adm-panel-head">
+                    <h2 className="adm-panel-title"><Activity size={16} /> Audience snapshot</h2>
+                    <span className="adm-panel-note">selected range vs rolling windows</span>
                   </div>
-                ))}
-              </div>
-            </section>
+                  <div className="adm-stats" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
+                    <div className="adm-mini-stat"><b>{fmt(data.retention.active_in_range ?? 0)}</b><em>Active in range</em></div>
+                    <div className="adm-mini-stat"><b>{fmt(data.retention.returning_in_range ?? 0)}</b><em>Returning in range</em></div>
+                    <div className="adm-mini-stat"><b>{Number(data.retention.return_rate_pct ?? 0).toFixed(1)}%</b><em>Return rate</em></div>
+                  </div>
+                  <div className="adm-stats" style={{ gridTemplateColumns: "repeat(3, 1fr)", marginTop: 10 }}>
+                    <div className="adm-mini-stat"><b>{fmt(data.retention.dau)}</b><em>DAU · rolling 24h</em></div>
+                    <div className="adm-mini-stat"><b>{fmt(data.retention.wau)}</b><em>WAU · rolling 7d</em></div>
+                    <div className="adm-mini-stat"><b>{fmt(data.retention.mau)}</b><em>MAU · rolling 30d</em></div>
+                  </div>
+                </section>
+              )}
+            </>
           )}
 
-          {/* Period Comparison Cards */}
-          <div className="adm-stats">
-            {data.summary?.total_views && (
-              <StatTile icon={<Eye size={14} />} label="Total views" value={data.summary.total_views.current}
-                tone="var(--violet)" delta={Math.round(data.summary.total_views.changePct)}
-                foot={`${fmt(data.summary.total_views.previous)} prev period`} />
-            )}
-            {data.summary?.unique_visitors && (
-              <StatTile icon={<Users size={14} />} label="Unique visitors" value={data.summary.unique_visitors.current}
-                tone="var(--cyan)" delta={Math.round(data.summary.unique_visitors.changePct)}
-                foot={`${fmt(data.summary.unique_visitors.previous)} prev period`} />
-            )}
-            {data.summary?.new_visitors && (
-              <StatTile icon={<UserPlus size={14} />} label="New visitors" value={data.summary.new_visitors.current}
-                tone="var(--lime)" delta={Math.round(data.summary.new_visitors.changePct)}
-                foot={`${fmt(data.summary.new_visitors.previous)} prev period`} />
-            )}
-          </div>
-
-          {/* Traffic Trend */}
-          {data.trend && data.trend.length > 0 && (
+          {/* ═══ DASHBOARD 2: CONTENT PERFORMANCE ═══ */}
+          {dashboard === "content" && (
             <section className="adm-panel">
               <div className="adm-panel-head">
-                <h2 className="adm-panel-title"><TrendingUp size={16} /> Traffic trend · last {days} days</h2>
-                <span className="adm-panel-note">{data.trend.reduce((a: number, d: any) => a + (d.views || 0), 0).toLocaleString()} total views</span>
+                <h2 className="adm-panel-title"><Zap size={16} /> Top Growing Tracks</h2>
+                <span className="adm-panel-note">Decision: Double down on what converts</span>
               </div>
-              <div className="adm-traffic-chart">
-                {(() => {
-                  const maxViews = Math.max(1, ...data.trend.map((d: any) => d.views));
-                  return data.trend.map((d: any, i: number) => (
-                    <div key={d.date} className="adm-traffic-bar-col" title={`${d.date}: ${d.views} views · ${d.unique} unique`}>
-                      <div className="adm-traffic-bar" style={{ height: `${Math.max(3, (d.views / maxViews) * 100)}%` }} />
-                      {i % Math.ceil(data.trend.length / 8) === 0 && (
-                        <span className="adm-traffic-label">{new Date(d.date).toLocaleDateString("en", { month: "short", day: "numeric" })}</span>
-                      )}
-                    </div>
-                  ));
-                })()}
-              </div>
-            </section>
-          )}
-
-          <div className="adm-grid-2">
-            {/* Acquisition Channels */}
-            <section className="adm-panel">
-              <div className="adm-panel-head">
-                <h2 className="adm-panel-title"><Link2 size={16} /> Acquisition channels</h2>
-                <span className="adm-panel-note">Top referrers</span>
-              </div>
-              {data.referrers?.length === 0 ? (
-                <div className="adm-views-empty" style={{ padding: 20 }}>No referrer data yet.</div>
+              {data.topGrowing?.length === 0 ? (
+                <div className="adm-views-empty" style={{ padding: 20 }}>No track growth data yet.</div>
               ) : (
-                <div className="adm-referrers">
-                  {data.referrers?.slice(0, 8).map((r: any, i: number) => {
-                    const total = data.referrers.reduce((a: number, x: any) => a + x.views, 0);
-                    const sharePct = total > 0 ? (r.views / total) * 100 : 0;
-                    return (
-                      <div key={r.source || i} className="adm-referrer-row">
-                        <div className="adm-referrer-head">
-                          <strong>{r.source || "unknown"}</strong>
-                          <span>{fmt(r.views)} views · {fmt(r.unique_visitors)} unique</span>
-                        </div>
-                        <div className="adm-referrer-bar">
-                          <div style={{ width: `${sharePct}%` }} />
-                        </div>
-                        <span className="adm-referrer-pct">{sharePct.toFixed(1)}%</span>
-                      </div>
-                    );
-                  })}
+                <div className="adm-table-wrap" style={{ border: "none", background: "transparent" }}>
+                  <table className="adm-table" style={{ minWidth: 700 }}>
+                    <thead><tr><th>Track</th><th>Artist</th><th style={{ textAlign: "right" }}>Current Views</th><th style={{ textAlign: "right" }}>Previous</th><th style={{ textAlign: "right" }}>Growth</th></tr></thead>
+                    <tbody>
+                      {data.topGrowing.map((t: any) => {
+                        const isNew = t.growth_pct === null || t.growth_pct === undefined;
+                        const g = isNew ? 0 : Number(t.growth_pct);
+                        const tone = isNew ? "neutral" : g >= 50 ? "up" : g >= 0 ? "neutral" : "down";
+                        return (
+                          <tr key={t.track_id}>
+                            <td><strong>{t.title}</strong></td>
+                            <td style={{ color: "var(--muted)" }}>{t.artist_name}</td>
+                            <td className="adm-td-num">{fmt(t.current_views)}</td>
+                            <td className="adm-td-num" style={{ color: "var(--faint)" }}>{isNew ? "—" : fmt(t.previous_views)}</td>
+                            <td className="adm-td-num">
+                              <span className={`adm-growth-pill adm-growth-${tone}`}>
+                                {isNew ? "New · no baseline" : `${g >= 0 ? "↑" : "↓"} ${Math.abs(g).toFixed(1)}%`}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </section>
+          )}
 
-            {/* Geographic Distribution */}
-            <section className="adm-panel">
-              <div className="adm-panel-head">
-                <h2 className="adm-panel-title"><Globe size={16} /> Geographic reach</h2>
-                <span className="adm-panel-note">Top countries</span>
-              </div>
-              {data.countries?.length === 0 ? (
-                <div className="adm-views-empty" style={{ padding: 20 }}>No geographic data yet.</div>
-              ) : (
+          {/* ═══ DASHBOARD 3: ACQUISITION CHANNELS ═══ */}
+          {dashboard === "acquisition" && (
+            <div className="adm-grid-2">
+              <section className="adm-panel">
+                <div className="adm-panel-head">
+                  <h2 className="adm-panel-title"><Link2 size={16} /> Traffic Sources</h2>
+                  <span className="adm-panel-note">Decision: Invest in high-converting channels</span>
+                </div>
+                <div className="adm-referrers">
+                  {(() => {
+                    const all = (data.referrers ?? []) as any[];
+                    const grand = all.reduce((s, x) => s + Number(x.views || 0), 0);
+                    const ext = all.filter((x) => !x.is_internal);
+                    const internal = all.filter((x) => x.is_internal).reduce((s, x) => s + Number(x.views || 0), 0);
+                    const top = ext.slice(0, 7);
+                    const rest = ext.slice(7);
+                    const restViews = rest.reduce((s, x) => s + Number(x.views || 0), 0);
+                    const rows = restViews > 0
+                      ? [...top, { source: `Other (${rest.length} source${rest.length === 1 ? "" : "s"})`, views: restViews, unique_visitors: 0, is_internal: false }]
+                      : top;
+                    if (grand === 0) return <div className="adm-views-empty" style={{ padding: 20 }}>No traffic in this window.</div>;
+                    return (
+                      <>
+                        {rows.map((r: any, i: number) => {
+                          const sharePct = grand > 0 ? (Number(r.views) / grand) * 100 : 0;
+                          return (
+                            <div key={r.source || i} className="adm-referrer-row">
+                              <div className="adm-referrer-head"><strong>{r.source || "direct"}</strong><span>{fmt(r.views)} views{Number(r.unique_visitors) > 0 ? ` · ${fmt(r.unique_visitors)} unique` : ""}</span></div>
+                              <div className="adm-referrer-bar"><div style={{ width: `${sharePct}%` }} /></div>
+                              <span className="adm-referrer-pct">{sharePct.toFixed(1)}%</span>
+                            </div>
+                          );
+                        })}
+                        {internal > 0 && (
+                          <div className="adm-referrer-row internal">
+                            <div className="adm-referrer-head"><strong>Internal navigation</strong><span>{fmt(internal)} views · not acquisition</span></div>
+                            <div className="adm-referrer-bar"><div style={{ width: `${grand > 0 ? (internal / grand) * 100 : 0}%` }} /></div>
+                            <span className="adm-referrer-pct">{grand > 0 ? ((internal / grand) * 100).toFixed(1) : "0.0"}%</span>
+                          </div>
+                        )}
+                        <div className="adm-referrer-total">{fmt(grand)} views total · matches Total Views</div>
+                      </>
+                    );
+                  })()}
+                </div>
+              </section>
+              <section className="adm-panel">
+                <div className="adm-panel-head">
+                  <h2 className="adm-panel-title"><Globe size={16} /> Geographic Reach</h2>
+                </div>
                 <div className="adm-countries">
-                  {data.countries?.slice(0, 10).map((c: any, i: number) => {
+                  {data.countries?.slice(0, 10).map((c: any) => {
                     const total = data.countries.reduce((a: number, x: any) => a + x.views, 0);
                     const sharePct = total > 0 ? (c.views / total) * 100 : 0;
                     return (
                       <div key={c.country} className="adm-country-row">
                         <span className="adm-country-flag">{countryFlag(c.country)}</span>
                         <strong>{c.country}</strong>
-                        <div className="adm-country-bar">
-                          <div style={{ width: `${sharePct}%` }} />
-                        </div>
+                        <div className="adm-country-bar"><div style={{ width: `${sharePct}%` }} /></div>
                         <span className="adm-country-pct">{fmt(c.views)}</span>
                       </div>
                     );
                   })}
                 </div>
-              )}
-            </section>
-          </div>
-
-          {/* Top Growing Tracks */}
-          <section className="adm-panel">
-            <div className="adm-panel-head">
-              <h2 className="adm-panel-title"><Zap size={16} /> Top growing tracks</h2>
-              <span className="adm-panel-note">vs previous {days} days</span>
+              </section>
             </div>
-            {data.topGrowing?.length === 0 ? (
-              <div className="adm-views-empty" style={{ padding: 20 }}>No track growth data yet.</div>
-            ) : (
-              <div className="adm-table-wrap" style={{ border: "none", background: "transparent" }}>
-                <table className="adm-table" style={{ minWidth: 700 }}>
-                  <thead>
-                    <tr>
-                      <th>Track</th>
-                      <th>Artist</th>
-                      <th style={{ textAlign: "right" }}>Current</th>
-                      <th style={{ textAlign: "right" }}>Previous</th>
-                      <th style={{ textAlign: "right" }}>Growth</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.topGrowing?.map((t: any) => {
-                      const g = Number(t.growth_pct);
-                      const tone = g >= 50 ? "up" : g >= 0 ? "neutral" : "down";
-                      return (
-                        <tr key={t.track_id}>
-                          <td><strong>{t.title}</strong></td>
-                          <td style={{ color: "var(--muted)" }}>{t.artist_name}</td>
-                          <td className="adm-td-num">{fmt(t.current_views)}</td>
-                          <td className="adm-td-num" style={{ color: "var(--faint)" }}>{fmt(t.previous_views)}</td>
-                          <td className="adm-td-num">
-                            <span className={`adm-growth-pill adm-growth-${tone}`}>
-                              {g >= 0 ? "↑" : "↓"} {Math.abs(g).toFixed(1)}%
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+          )}
+
+          {/* ═══ DASHBOARD 4: CREATOR HEALTH ═══ */}
+          {dashboard === "creators" && (
+            <div className="adm-grid-2">
+              <section className="adm-panel">
+                <div className="adm-panel-head">
+                  <h2 className="adm-panel-title"><Users size={16} /> Activity Status</h2>
+                  <span className="adm-panel-note">Decision: Re-engage at-risk creators</span>
+                </div>
+                <div className="adm-stats" style={{ gridTemplateColumns: "1fr 1fr" }}>
+                  <div className="adm-mini-stat" style={{ borderColor: "var(--ok)", background: "rgba(52,211,153,0.1)" }}>
+                    <b style={{ color: "var(--ok)" }}>{data.creatorHealth?.active_creators ?? 0}</b>
+                    <em>Active · posted in range</em>
+                  </div>
+                  <div className="adm-mini-stat" style={{ borderColor: "var(--red)", background: "rgba(251,113,133,0.1)" }}>
+                    <b style={{ color: "var(--red)" }}>{data.creatorHealth?.dormant_creators ?? 0}</b>
+                    <em>Dormant (Churn Risk)</em>
+                  </div>
+                </div>
+              </section>
+              <section className="adm-panel">
+                <div className="adm-panel-head">
+                  <h2 className="adm-panel-title"><Star size={16} /> Top Performers</h2>
+                  <span className="adm-panel-note">Decision: Reward & feature</span>
+                </div>
+                <div className="adm-lead">
+                  {data.creatorHealth?.top_creators?.slice(0, 5).map((c: any, i: number) => (
+                    <div key={c.handle} className="adm-lead-row">
+                      <span className={`adm-rank${i < 3 ? ` g${i + 1}` : ""}`}>{i + 1}</span>
+                      <span className="adm-lead-txt">
+                        <strong>{c.name}</strong>
+                        <em>@{c.handle} · {c.tracks} tracks</em>
+                      </span>
+                      <span className="adm-lead-num"><b>{fmt(c.plays ?? c.views ?? 0)}</b><em>plays</em></span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* ═══ DASHBOARD 5: RETENTION & LOYALTY ═══ */}
+          {dashboard === "retention" && data.retention && (
+            <section className="adm-panel">
+              <div className="adm-panel-head">
+                <h2 className="adm-panel-title"><Heart size={16} /> Retention & Loyalty</h2>
+                <span className="adm-panel-note">Decision: Build retention features if numbers are low</span>
               </div>
-            )}
-          </section>
+              <div className="adm-stats" style={{ gridTemplateColumns: "repeat(5, 1fr)" }}>
+                <div className="adm-mini-stat"><b>{fmt(data.retention.active_in_range ?? 0)}</b><em>Active in range</em></div>
+                <div className="adm-mini-stat"><b>{fmt(data.retention.returning_in_range ?? 0)}</b><em>Returning</em></div>
+                <div className="adm-mini-stat"><b>{Number(data.retention.return_rate_pct ?? 0).toFixed(1)}%</b><em>Return rate · range</em></div>
+                <div className="adm-mini-stat"><b>{fmt(data.retention.wau)}</b><em>WAU · rolling 7d</em></div>
+                <div className="adm-mini-stat"><b>{fmt(data.retention.mau)}</b><em>MAU · rolling 30d</em></div>
+              </div>
+              <div style={{ marginTop: 24, padding: 16, background: "var(--surf2)", borderRadius: 12, border: "1px solid var(--line)" }}>
+                <h4 style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>💡 Retention Insight</h4>
+                <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)", lineHeight: 1.6 }}>
+                  {(data.retention.active_in_range ?? 0) === 0
+                    ? "No visitors in this range yet. Widen the date range or drive traffic before reading retention."
+                    : Number(data.retention.return_rate_pct ?? 0) < 20
+                      ? `Only ${Number(data.retention.return_rate_pct ?? 0).toFixed(1)}% of visitors in this range had been seen before. Consider email digests, notifications, or creator challenges to bring people back.`
+                      : `${Number(data.retention.return_rate_pct ?? 0).toFixed(1)}% of visitors in this range are returning. Keep nurturing this community with fresh content and engagement features.`}
+                </p>
+              </div>
+            </section>
+          )}
         </>
       ) : null}
     </>
@@ -1699,22 +1757,12 @@ export default function AdminConsole() {
       </header>
 
       <nav className="adm-rail" aria-label="Console sections">
-        <div className="adm-rail-label">Moderation</div>
-        {TABS.map((t, i) => (
+        <div className="adm-rail-label">Backstage</div>
+        {TABS.map((t) => (
           <button key={t.id} className={`adm-nav${tab === t.id ? " on" : ""}`} onClick={() => setTab(t.id)} aria-current={tab === t.id}>
             {t.icon}<span>{t.label}</span>
-            {t.id === "creators" && ov && <span className="adm-nav-count">{nf(ov.totals.creators)}</span>}
-            {t.id === "tracks" && ov && <span className="adm-nav-count">{nf(ov.totals.tracks)}</span>}
-            {t.id === "reports" && <span className={`adm-nav-count${pending > 0 ? " hot" : ""}`}>{pending}</span>}
-            {t.id === "overview" && <span className="adm-nav-count">{i + 1}</span>}
-            {t.id === "system" && <span className="adm-nav-count">{i + 1}</span>}
           </button>
         ))}
-        <div className="adm-rail-foot">
-          <Link href="/"><ArrowLeft size={13} /> Back to the feed</Link>
-          <Link href="/analytics"><TrendingUp size={13} /> Creator analytics</Link>
-          <Link href="/legal/dmca"><Flag size={13} /> Takedown policy</Link>
-        </div>
       </nav>
 
       <main className="adm-main">

@@ -748,3 +748,16 @@
   .adm-traffic-chart { height: 140px; }
   .adm-country-row { grid-template-columns: 20px 44px 1fr 52px; }
 }
+
+/* ── date range picker ─────────────────────────────────────── */
+.adm-drp { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.adm-drp-custom { display: inline-flex; align-items: center; gap: 6px; }
+.adm-drp-custom .adm-input { width: auto; height: 32px; padding: 4px 8px; font-size: 12px; }
+.adm-drp-to { color: var(--faint); font-size: 11px; font-weight: 700; }
+
+.adm-referrer-row.internal .adm-referrer-bar div { background: linear-gradient(90deg, var(--faint), var(--line2)); }
+.adm-referrer-row.internal .adm-referrer-head strong { color: var(--muted); }
+.adm-referrer-total {
+  margin-top: 4px; padding-top: 9px; border-top: 1px dashed var(--line);
+  font-size: 11px; font-weight: 700; color: var(--faint); text-align: right; font-variant-numeric: tabular-nums;
+}
