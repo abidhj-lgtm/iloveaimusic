@@ -44,6 +44,7 @@ interface Overview {
     tracks: number; live: number; hidden: number; deleted: number;
     plays: number; likes: number; comments: number;
     creatorsToday: number; tracksToday: number;
+    totalVisitors: number;
   };
   series: { day: string; signups: number; uploads: number }[];
   sources: { key: string; label: string; count: number }[];
@@ -275,16 +276,20 @@ function GrowthChart({ series }: { series: { day: string; signups: number; uploa
 
 /* ══════════════ source donut ══════════════ */
 
-function SourceDonut({ sources }: { sources: { key: string; label: string; count: number }[] }) {
-  const total = sources.reduce((a, s) => a + s.count, 0);
+function SourceDonut({ sources, total, caption = "LIVE" }: {
+  sources: { key: string; label: string; count: number }[];
+  total?: number; caption?: string;
+}) {
+  const sum = sources.reduce((a, s) => a + s.count, 0);
+  const center = total ?? sum;
   const R = 54, C = 2 * Math.PI * R;
   let acc = 0;
   return (
     <div className="adm-donut-row">
-      <svg className="adm-donut" viewBox="0 0 140 140" role="img" aria-label="Track source split">
+      <svg className="adm-donut" viewBox="0 0 140 140" role="img" aria-label={`Live track source split — ${center} live tracks`}>
         <circle cx="70" cy="70" r={R} fill="none" stroke="#241d3f" strokeWidth="17" />
-        {total > 0 && sources.map((s) => {
-          const frac = s.count / total;
+        {sum > 0 && sources.map((s) => {
+          const frac = s.count / sum;
           const dash = frac * C;
           const el = (
             <circle
@@ -297,16 +302,18 @@ function SourceDonut({ sources }: { sources: { key: string; label: string; count
           acc += dash;
           return el;
         })}
-        <text x="70" y="66" textAnchor="middle" fontSize="24" fontWeight="800" fill="#f3eeff">{nf(total)}</text>
-        <text x="70" y="83" textAnchor="middle" fontSize="9" fontWeight="800" fill="#7a6f9c" letterSpacing="1.4">TRACKS</text>
+        <text x="70" y="66" textAnchor="middle" fontSize="24" fontWeight="800" fill="#f3eeff">{nf(center)}</text>
+        <text x="70" y="83" textAnchor="middle" fontSize="9" fontWeight="800" fill="#7a6f9c" letterSpacing="1.4">{caption}</text>
       </svg>
       <div className="adm-donut-legend">
-        {sources.map((s) => (
+        {sources.length === 0 ? (
+          <div style={{ fontSize: 12.5, color: "var(--faint)" }}>Nothing is live yet. Publish a track to fill this ring.</div>
+        ) : sources.map((s) => (
           <div key={s.key}>
             <i style={{ background: SOURCE_TONE[s.key] ?? "#8b5cf6" }} />
             {s.label}
             <b>{nf(s.count)}</b>
-            <em>{total ? Math.round((s.count / total) * 100) : 0}%</em>
+            <em>{sum ? Math.round((s.count / sum) * 100) : 0}%</em>
           </div>
         ))}
       </div>
@@ -868,7 +875,7 @@ function InsightsTab() {
           <p className="adm-sub">
             Actionable insights to guide your next move.
             {data?.comparison && (
-              <span style={{ marginLeft: 8, color: "var(--amber)", fontWeight: 700 }}>
+              <span style={{ display: "block", marginTop: "4px", color: "var(--amber)", fontWeight: 700 }}>
                 (Comparing {data.range.label} vs {data.comparison.from} to {data.comparison.to})
               </span>
             )}
@@ -902,7 +909,7 @@ function InsightsTab() {
         </div>
       </div>
 
-      {loading && !data ? (
+      {loading && !data && dashboard !== "acquisition" ? (
         <SkelRows n={8} />
       ) : error ? (
         <Empty icon={<AlertTriangle size={24} />} title="Insights unavailable" body={error}
@@ -932,12 +939,10 @@ function InsightsTab() {
                     <h2 className="adm-panel-title"><Activity size={16} /> Audience snapshot</h2>
                     <span className="adm-panel-note">selected range vs rolling windows</span>
                   </div>
-                  <div className="adm-stats" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
+                  <div className="adm-stats" style={{ gridTemplateColumns: "1fr", gap: 8 }}>
                     <div className="adm-mini-stat"><b>{fmt(data.retention.active_in_range ?? 0)}</b><em>Active in range</em></div>
                     <div className="adm-mini-stat"><b>{fmt(data.retention.returning_in_range ?? 0)}</b><em>Returning in range</em></div>
                     <div className="adm-mini-stat"><b>{Number(data.retention.return_rate_pct ?? 0).toFixed(1)}%</b><em>Return rate</em></div>
-                  </div>
-                  <div className="adm-stats" style={{ gridTemplateColumns: "repeat(3, 1fr)", marginTop: 10 }}>
                     <div className="adm-mini-stat"><b>{fmt(data.retention.dau)}</b><em>DAU · rolling 24h</em></div>
                     <div className="adm-mini-stat"><b>{fmt(data.retention.wau)}</b><em>WAU · rolling 7d</em></div>
                     <div className="adm-mini-stat"><b>{fmt(data.retention.mau)}</b><em>MAU · rolling 30d</em></div>
@@ -988,7 +993,7 @@ function InsightsTab() {
 
           {/* ═══ DASHBOARD 3: ACQUISITION CHANNELS ═══ */}
           {dashboard === "acquisition" && (
-            <div className="adm-grid-2">
+            <div className="adm-grid-2" style={{ gridTemplateColumns: "1fr 1fr" }}>
               <section className="adm-panel">
                 <div className="adm-panel-head">
                   <h2 className="adm-panel-title"><Link2 size={16} /> Traffic Sources</h2>
@@ -1013,7 +1018,7 @@ function InsightsTab() {
                           const sharePct = grand > 0 ? (Number(r.views) / grand) * 100 : 0;
                           return (
                             <div key={r.source || i} className="adm-referrer-row">
-                              <div className="adm-referrer-head"><strong>{r.source || "direct"}</strong><span>{fmt(r.views)} views{Number(r.unique_visitors) > 0 ? ` · ${fmt(r.unique_visitors)} unique` : ""}</span></div>
+                              <div className="adm-referrer-name"><strong>{r.source || "direct"}</strong><span>{fmt(r.views)} views{Number(r.unique_visitors) > 0 ? ` · ${fmt(r.unique_visitors)} unique` : ""}</span></div>
                               <div className="adm-referrer-bar"><div style={{ width: `${sharePct}%` }} /></div>
                               <span className="adm-referrer-pct">{sharePct.toFixed(1)}%</span>
                             </div>
@@ -1021,7 +1026,7 @@ function InsightsTab() {
                         })}
                         {internal > 0 && (
                           <div className="adm-referrer-row internal">
-                            <div className="adm-referrer-head"><strong>Internal navigation</strong><span>{fmt(internal)} views · not acquisition</span></div>
+                            <div className="adm-referrer-name"><strong>iloveaimusic.com</strong><span>{fmt(internal)} views · clicks within the platform</span></div>
                             <div className="adm-referrer-bar"><div style={{ width: `${grand > 0 ? (internal / grand) * 100 : 0}%` }} /></div>
                             <span className="adm-referrer-pct">{grand > 0 ? ((internal / grand) * 100).toFixed(1) : "0.0"}%</span>
                           </div>
@@ -1037,15 +1042,24 @@ function InsightsTab() {
                   <h2 className="adm-panel-title"><Globe size={16} /> Geographic Reach</h2>
                 </div>
                 <div className="adm-countries">
+                  <div className="adm-country-header">
+                    <span></span>
+                    <span>Country</span>
+                    <span className="adm-country-bar-header"></span>
+                    <span>Views</span>
+                    <span>Visitors</span>
+                  </div>
                   {data.countries?.slice(0, 10).map((c: any) => {
                     const total = data.countries.reduce((a: number, x: any) => a + x.views, 0);
                     const sharePct = total > 0 ? (c.views / total) * 100 : 0;
+                    const fullName = countryName(c.country);
                     return (
                       <div key={c.country} className="adm-country-row">
-                        <span className="adm-country-flag">{countryFlag(c.country)}</span>
-                        <strong>{c.country}</strong>
+                        <span className="adm-country-flag" title={fullName}>{countryFlag(c.country)}</span>
+                        <strong title={fullName}>{fullName}</strong>
                         <div className="adm-country-bar"><div style={{ width: `${sharePct}%` }} /></div>
-                        <span className="adm-country-pct">{fmt(c.views)}</span>
+                        <span className="adm-country-pct" title="Views">{fmt(c.views)}</span>
+                        <span className="adm-country-pct" title="Visitors">{fmt(c.unique_visitors)}</span>
                       </div>
                     );
                   })}
@@ -1131,6 +1145,17 @@ function countryFlag(code: string): string {
   if (!code || code.length !== 2) return "🌍";
   const base = 127397;
   return String.fromCodePoint(...code.toUpperCase().split("").map((c) => c.charCodeAt(0) + base));
+}
+
+/** Convert ISO country code to full name */
+function countryName(code: string): string {
+  if (!code || code.length !== 2 || code === "unknown") return "Unknown";
+  try {
+    const names = new Intl.DisplayNames(["en"], { type: "region" });
+    return names.of(code.toUpperCase()) || code;
+  } catch {
+    return code;
+  }
 }
 
 /* ══════════════ reports tab ══════════════ */
@@ -1443,6 +1468,10 @@ export default function AdminConsole() {
   const [ovLoading, setOvLoading] = useState(true);
   const [ovErr, setOvErr] = useState("");
 
+  const [liveMix, setLiveMix] = useState<{ sources: { key: string; label: string; count: number }[]; total: number } | null>(null);
+  const [mixLoading, setMixLoading] = useState(true);
+  const [mixErr, setMixErr] = useState("");
+
   const [creators, setCreators] = useState<Creator[]>([]);
   const [cMeta, setCMeta] = useState({ total: 0, page: 1, perPage: 25, hasMore: false });
   const [cQ, setCQ] = useState(""); const [cFilter, setCFilter] = useState("all"); const [cSort, setCSort] = useState("plays");
@@ -1500,6 +1529,27 @@ export default function AdminConsole() {
     setOvLoading(false);
   }, []);
 
+  /* Source mix counts the published catalog only — hidden and deleted stay out of the ring. */
+  const loadSourceMix = useCallback(async () => {
+    setMixLoading(true); setMixErr("");
+    const labels: Record<string, string> = { upload: "Uploads", synth: "Synthesized", youtube: "YouTube" };
+    const tally: Record<string, number> = { upload: 0, synth: 0, youtube: 0 };
+    let page = 1;
+    for (let guard = 0; guard < 40; guard++) {
+      const d = await jget(`/api/admin/tracks?filter=live&perPage=100&page=${page}&sort=newest`);
+      if (!d.ok) { setMixErr(d.error ?? "Could not load the live source mix."); setMixLoading(false); return; }
+      const items = (d.items ?? []) as ATrack[];
+      for (const t of items) if (t.state === "live") tally[t.source] = (tally[t.source] ?? 0) + 1;
+      if (!d.hasMore || items.length === 0) break;
+      page += 1;
+    }
+    const sources = (["upload", "synth", "youtube"] as const)
+      .map((k) => ({ key: k, label: labels[k], count: tally[k] ?? 0 }))
+      .filter((s) => s.count > 0);
+    setLiveMix({ sources, total: sources.reduce((a, s) => a + s.count, 0) });
+    setMixLoading(false);
+  }, []);
+
   const loadCreators = useCallback(async (page = cMeta.page) => {
     setCLoading(true); setCErr("");
     const p = new URLSearchParams({ q: cQ, filter: cFilter, sort: cSort, page: String(page), perPage: String(cMeta.perPage) });
@@ -1527,6 +1577,7 @@ export default function AdminConsole() {
   }, []);
 
   useEffect(() => { if (gate === "ok" && tab === "overview") void loadOverview(); }, [gate, tab, loadOverview]);
+  useEffect(() => { if (gate === "ok" && tab === "overview") void loadSourceMix(); }, [gate, tab, loadSourceMix]);
   useEffect(() => { if (gate === "ok" && tab === "creators") void loadCreators(1); }, [gate, tab, cQ, cFilter, cSort, cMeta.perPage]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (gate === "ok" && tab === "tracks") void loadTracks(1); }, [gate, tab, tQ, tFilter, tSource, tSort, tMeta.perPage]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (gate === "ok" && tab === "reports") void loadReports(); }, [gate, tab, loadReports]);
@@ -1542,7 +1593,7 @@ export default function AdminConsole() {
 
   const refreshAll = async () => {
     setRefreshing(true);
-    if (tab === "overview") await loadOverview();
+    if (tab === "overview") await Promise.all([loadOverview(), loadSourceMix()]);
     else if (tab === "creators") await loadCreators();
     else if (tab === "tracks") await loadTracks();
     else if (tab === "reports") await loadReports();
@@ -1625,12 +1676,14 @@ export default function AdminConsole() {
         action: { label: "Undo", fn: () => { void (async () => { await jsend(`/api/admin/tracks/${encodeURIComponent(t.id)}`, "PATCH", { action: inverse[action] }); setTracks((p) => p.map((x) => (x.id === t.id ? before : x))); toast.push({ kind: "info", msg: "Reverted." }); })(); } }
       });
       setDrawerTrack(null);
+      void loadSourceMix();
+      void loadOverview();
     };
 
     if (action === "delete") {
       setConfirm({ title: `Delete “${t.title}”?`, body: "It disappears from the feed and the artist's profile. Restore is available from the Deleted filter.", label: "Delete", run });
     } else void run();
-  }, [toast]);
+  }, [toast, loadSourceMix, loadOverview]);
 
   /* ── bulk ── */
   const bulk = (action: string) => {
@@ -1643,6 +1696,8 @@ export default function AdminConsole() {
       setSel(new Set());
       const r = await jsend("/api/admin/tracks", "POST", { ids, action });
       if (!r.ok) { setTracks(snapshot); toast.push({ kind: "err", msg: r.error ?? "Bulk action failed." }); return; }
+      void loadSourceMix();
+      void loadOverview();
       toast.push({
         kind: "ok", msg: `${r.changed ?? ids.length} track${(r.changed ?? ids.length) === 1 ? "" : "s"} ${action === "delete" ? "deleted" : action === "hide" ? "hidden" : "published"}.`,
         action: { label: "Undo", fn: () => { void (async () => {
@@ -1792,7 +1847,8 @@ export default function AdminConsole() {
               <>
                 <div className="adm-stats">
                   <StatTile icon={<Users size={14} />} label="Creators" value={ov.totals.creators} tone="var(--cyan)" delta={ov.totals.creatorsToday} foot={`${ov.totals.unverified} unverified`} spark={sparkSignups} />
-                  <StatTile icon={<Music2 size={14} />} label="Tracks" value={ov.totals.tracks} tone="var(--magenta)" delta={ov.totals.tracksToday} foot={`${ov.totals.live} live`} spark={sparkUploads} />
+                  <StatTile icon={<Music2 size={14} />} label="Live tracks" value={ov.totals.live} tone="var(--magenta)" delta={ov.totals.tracksToday} foot={`${ov.totals.tracks} total · ${ov.totals.hidden} hidden · ${ov.totals.deleted} deleted`} spark={sparkUploads} />
+                  <StatTile icon={<Users size={14} />} label="Total Visitors" value={ov.totals.totalVisitors} tone="var(--cyan)" foot="lifetime unique browsers" />
                   <StatTile icon={<Play size={14} />} label="Total plays" value={ov.totals.plays} tone="var(--violet)" foot="across live catalog" />
                   <StatTile icon={<Heart size={14} />} label="Loves" value={ov.totals.likes} tone="var(--red)" foot="creator appreciation" />
                   <StatTile icon={<MessageCircle size={14} />} label="Comments" value={ov.totals.comments} tone="var(--lime)" foot="conversation volume" />
@@ -1809,8 +1865,27 @@ export default function AdminConsole() {
                   </section>
 
                   <section className="adm-panel">
-                    <div className="adm-panel-head"><h2 className="adm-panel-title"><Disc3 size={16} /> Source mix</h2></div>
-                    <SourceDonut sources={ov.sources} />
+                    <div className="adm-panel-head">
+                      <h2 className="adm-panel-title"><Disc3 size={16} /> Source mix</h2>
+                      <span className="adm-panel-note">live catalog only</span>
+                    </div>
+                    {mixLoading && !liveMix ? (
+                      <div className="adm-donut-row">
+                        <div className="adm-skel" style={{ width: 148, height: 148, borderRadius: "50%", flexShrink: 0 }} />
+                        <div className="adm-donut-legend">
+                          {[0, 1, 2].map((i) => <div key={i} className="adm-skel" style={{ height: 15 }} />)}
+                        </div>
+                      </div>
+                    ) : mixErr ? (
+                      <div className="adm-views-empty" style={{ padding: 18 }}>
+                        {mixErr}
+                        <button className="adm-btn sm" style={{ marginLeft: 8 }} onClick={() => void loadSourceMix()}>
+                          <RefreshCw size={12} /> Retry
+                        </button>
+                      </div>
+                    ) : liveMix ? (
+                      <SourceDonut sources={liveMix.sources} total={liveMix.total} caption="LIVE" />
+                    ) : null}
                     <div style={{ marginTop: 16, display: "flex", gap: 7, flexWrap: "wrap" }}>
                       <Pill kind="live">{ov.totals.live} live</Pill>
                       <Pill kind="hidden">{ov.totals.hidden} hidden</Pill>
