@@ -33,3 +33,31 @@ export function trackEvent(payload: AnalyticsPayload) {
     }).catch(() => {});
   }
 }
+
+/**
+ * Tracks a play event from the client side (e.g., home feed, search, playlist).
+ * Uses sendBeacon for non-blocking delivery.
+ */
+export function trackPlay(trackId: string, context: string = "unknown") {
+  // Respect Do Not Track
+  if (navigator.doNotTrack === "1" || (window as any).msDoNotTrack === "1") {
+    return;
+  }
+
+  try {
+    const payload = {
+      event: "play",
+      trackId,
+      context
+    };
+    const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+    navigator.sendBeacon("/api/analytics/event", blob);
+  } catch (err) {
+    // Fallback for very old browsers
+    fetch("/api/analytics/event", {
+      method: "POST",
+      body: JSON.stringify({ event: "play", trackId, context }),
+      keepalive: true
+    }).catch(() => {});
+  }
+}

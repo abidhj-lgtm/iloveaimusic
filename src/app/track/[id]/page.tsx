@@ -91,7 +91,7 @@ export default async function TrackPage({ params }: { params: Promise<{ id: stri
   // new visitor tracking still work perfectly.
   void recordTrackView(id, new Request("http://internal", {
     headers: Object.fromEntries(headersList.entries())
-  }), cookieStore.get("session")?.value ?? null);
+  }), cookieStore.get("session")?.value ?? null, "track_page");
 
   const { track, artist, likeCount } = data;
   const rights = await getRights(track.id).catch(() => null);

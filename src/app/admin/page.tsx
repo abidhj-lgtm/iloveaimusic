@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
@@ -9,7 +9,8 @@ import {
   MessageCircle, Disc3, TrendingUp, Activity, Database, Megaphone, Bell, Loader2,
   AlertTriangle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Bookmark,
   Plus, Minus, Lock, Home, UserPlus, Sparkles, Clock, Save, Inbox, Zap, ArrowLeft,
-  Link2, Globe
+  Link2, Globe,
+  BarChart2
 } from "lucide-react";
 import { useStore, useToast } from "@/lib/store";
 import { avatarUrl, coverUrl } from "@/lib/covers";
@@ -20,7 +21,7 @@ import { DateRangePicker } from "@/components/ui/date-range-picker";
 /* ══════════════ types ══════════════ */
 
 type Role = "user" | "moderator" | "admin";
-type Tab = "overview" | "creators" | "tracks" | "reports" | "insights" | "system";
+type Tab = "overview" | "creators" | "tracks" | "reports" | "insights" | "system" | "pulse";
 
 interface Stats { tracks: number; live: number; hidden: number; deleted: number; plays: number; likes: number; comments: number }
 interface Creator {
@@ -142,11 +143,11 @@ function StatTile({ icon, label, value, tone, foot, delta, spark, deltaLabel }: 
       <div className="adm-stat-num"><CountUp value={value} /></div>
       <div className="adm-stat-foot">
         {delta !== undefined && delta !== 0 && (
-          <span className="adm-stat-delta" style={delta < 0 ? { color: "var(--red)" } : undefined}>
+          <div className="adm-stat-delta" style={delta < 0 ? { color: "var(--red)" } : undefined}>
             {delta > 0 ? "+" : ""}{delta}{deltaLabel ?? " today"}
-          </span>
+          </div>
         )}
-        {foot && <span>{foot}</span>}
+        {foot && <div>{foot}</div>}
       </div>
       {spark && <Spark points={spark} tone={tone} />}
     </div>
@@ -633,7 +634,7 @@ function TrackDrawer({ track, canDestroy, onClose, onAction }: {
 
 /* ══════════════ system tab ══════════════ */
 
-function SystemTab() {
+function SystemTab({ onBack }: { onBack: () => void }) {
   const toast = useToast();
   const [health, setHealth] = useState<any>(null);
   const [slow, setSlow] = useState<any>(null);
@@ -683,7 +684,7 @@ function SystemTab() {
           <p className="adm-sub">Broadcast to every creator, prune old notifications, and watch the database.</p>
         </div>
         <div className="adm-head-right">
-          <button className="adm-btn" onClick={() => setTab("overview")}><ArrowLeft size={14} /> Back to overview</button>
+          <button className="adm-btn" onClick={onBack}><ArrowLeft size={14} /> Back to overview</button>
           <button className="adm-btn" onClick={loadHealth}><RefreshCw size={14} /> Re-check</button>
         </div>
       </div>
@@ -810,13 +811,14 @@ function SystemTab() {
 
 /* ══════════════ main page ══════════════ */
 
-const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
-  { id: "overview", label: "Overview", icon: <LayoutDashboard size={17} /> },
-  { id: "creators", label: "Creators", icon: <Users size={17} /> },
-  { id: "tracks", label: "Tracks", icon: <Music2 size={17} /> },
-  { id: "reports", label: "Reports", icon: <Flag size={17} /> },
-  { id: "insights", label: "Insights", icon: <TrendingUp size={17} /> },
-  { id: "system", label: "System", icon: <Settings size={17} /> }
+const TABS: { id: Tab; label: string; short?: string; icon: React.ReactNode }[] = [
+{ id: "overview", label: "Overview", icon: <LayoutDashboard size={17} /> },
+{ id: "creators", label: "Creators", icon: <Users size={17} /> },
+{ id: "tracks", label: "Tracks", icon: <Music2 size={17} /> },
+{ id: "reports", label: "Reports", icon: <Flag size={17} /> },
+{ id: "insights", label: "Insights", icon: <TrendingUp size={17} /> },
+{ id: "system", label: "System", icon: <Settings size={17} /> },
+{ id: "pulse", label: "Platform Pulse", short: "Pulse", icon: <Activity size={17} /> }
 ];
 
 /* ══════════════ portal overlay ══════════════ */
@@ -832,7 +834,7 @@ function Overlay({ children }: { children: React.ReactNode }) {
 
 function InsightsTab() {
   const [dashboard, setDashboard] = useState<"growth" | "content" | "acquisition" | "creators" | "retention">("growth");
-  const [preset, setPreset] = useState("last30");
+  const [preset, setPreset] = useState("last90");
   const [compare, setCompare] = useState<"none" | "previous" | "yoy">("previous");
   const [customRange, setCustomRange] = useState<{ from: string; to: string } | null>(null);
   
@@ -853,7 +855,13 @@ function InsightsTab() {
         params.set("preset", preset);
       }
 
-      const res = await fetch(`/api/admin/analytics/overview?${params.toString()}`, { cache: "no-store" });
+    const res = await fetch(`/api/admin/analytics/overview?${params.toString()}&_t=${Date.now()}`, {
+      cache: "no-store",
+      headers: {
+        "Cache-Control": "no-cache",
+        "Pragma": "no-cache"
+      }
+    });
       const d = await res.json().catch(() => ({}));
       if (d?.ok) setData(d);
       else setError(d?.error ?? "Could not load insights.");
@@ -933,13 +941,22 @@ function InsightsTab() {
                   deltaLabel="% vs prev"
                   foot={compare === "none" ? "track + profile pages" : data.summary.total_views.hasBaseline ? `${fmt(data.summary.total_views.previous)} prev period` : "no baseline in prev period"} />
               </div>
+              {/* ═══ DAILY TRAFFIC CHART ═══ */}
+              <section className="adm-panel">
+                <div className="adm-panel-head">
+                  <h2 className="adm-panel-title"><BarChart2 size={16} /> Daily traffic</h2>
+                  <span className="adm-panel-note">views & visitors · {data.range?.label ?? ""}</span>
+                </div>
+<DailyTrafficChart series={data.dailySeries ?? []} />
+              </section>
+
               {data.retention && (
                 <section className="adm-panel">
                   <div className="adm-panel-head">
                     <h2 className="adm-panel-title"><Activity size={16} /> Audience snapshot</h2>
                     <span className="adm-panel-note">selected range vs rolling windows</span>
                   </div>
-                  <div className="adm-stats" style={{ gridTemplateColumns: "1fr", gap: 8 }}>
+                  <div className="adm-stats adm-audience-stats">
                     <div className="adm-mini-stat"><b>{fmt(data.retention.active_in_range ?? 0)}</b><em>Active in range</em></div>
                     <div className="adm-mini-stat"><b>{fmt(data.retention.returning_in_range ?? 0)}</b><em>Returning in range</em></div>
                     <div className="adm-mini-stat"><b>{Number(data.retention.return_rate_pct ?? 0).toFixed(1)}%</b><em>Return rate</em></div>
@@ -963,7 +980,7 @@ function InsightsTab() {
                 <div className="adm-views-empty" style={{ padding: 20 }}>No track growth data yet.</div>
               ) : (
                 <div className="adm-table-wrap" style={{ border: "none", background: "transparent" }}>
-                  <table className="adm-table" style={{ minWidth: 700 }}>
+                  <table className="adm-table adm-track-growth-table">
                     <thead><tr><th>Track</th><th>Artist</th><th style={{ textAlign: "right" }}>Current Views</th><th style={{ textAlign: "right" }}>Previous</th><th style={{ textAlign: "right" }}>Growth</th></tr></thead>
                     <tbody>
                       {data.topGrowing.map((t: any) => {
@@ -972,11 +989,11 @@ function InsightsTab() {
                         const tone = isNew ? "neutral" : g >= 50 ? "up" : g >= 0 ? "neutral" : "down";
                         return (
                           <tr key={t.track_id}>
-                            <td><strong>{t.title}</strong></td>
-                            <td style={{ color: "var(--muted)" }}>{t.artist_name}</td>
-                            <td className="adm-td-num">{fmt(t.current_views)}</td>
-                            <td className="adm-td-num" style={{ color: "var(--faint)" }}>{isNew ? "—" : fmt(t.previous_views)}</td>
-                            <td className="adm-td-num">
+                            <td data-label="Track"><strong>{t.title}</strong></td>
+                            <td data-label="Artist" style={{ color: "var(--muted)" }}>{t.artist_name}</td>
+                            <td data-label="Views" className="adm-td-num">{fmt(t.current_views)} views</td>
+                            <td data-label="Previous" className="adm-td-num" style={{ color: "var(--faint)" }}>{isNew ? "—" : `${fmt(t.previous_views)} prev`}</td>
+                            <td data-label="Growth" className="adm-td-num">
                               <span className={`adm-growth-pill adm-growth-${tone}`}>
                                 {isNew ? "New · no baseline" : `${g >= 0 ? "↑" : "↓"} ${Math.abs(g).toFixed(1)}%`}
                               </span>
@@ -1115,7 +1132,7 @@ function InsightsTab() {
                 <h2 className="adm-panel-title"><Heart size={16} /> Retention & Loyalty</h2>
                 <span className="adm-panel-note">Decision: Build retention features if numbers are low</span>
               </div>
-              <div className="adm-stats" style={{ gridTemplateColumns: "repeat(5, 1fr)" }}>
+              <div className="adm-stats adm-retention-stats">
                 <div className="adm-mini-stat"><b>{fmt(data.retention.active_in_range ?? 0)}</b><em>Active in range</em></div>
                 <div className="adm-mini-stat"><b>{fmt(data.retention.returning_in_range ?? 0)}</b><em>Returning</em></div>
                 <div className="adm-mini-stat"><b>{Number(data.retention.return_rate_pct ?? 0).toFixed(1)}%</b><em>Return rate · range</em></div>
@@ -1137,6 +1154,567 @@ function InsightsTab() {
         </>
       ) : null}
     </>
+  );
+}
+
+/* ══════════════ PLATFORM PULSE TAB ══════════════ */
+
+type PulseMetric = "creators" | "tracks" | "visitors" | "plays" | "loves" | "comments" | "reports";
+
+const PULSE_META: { key: PulseMetric; label: string; tone: string; mode: "daily" | "cumulative"; unit: string; context: string }[] = [
+  { key: "creators", label: "Creators",       tone: "var(--cyan)",    mode: "cumulative", unit: "new creators",   context: "total creators" },
+  { key: "tracks",   label: "Live Tracks",    tone: "var(--lime)",    mode: "cumulative", unit: "uploads",        context: "live right now" },
+  { key: "visitors", label: "Total Visitors", tone: "var(--violet)",  mode: "cumulative", unit: "new browsers",   context: "lifetime browsers" },
+  { key: "plays",    label: "Total Plays",    tone: "var(--amber)",   mode: "daily",      unit: "plays",          context: "lifetime plays" },
+  { key: "loves",    label: "Loves",          tone: "var(--magenta)", mode: "cumulative", unit: "loves",          context: "lifetime loves" },
+  { key: "comments", label: "Comments",       tone: "#a78bfa",        mode: "cumulative", unit: "comments",       context: "lifetime comments" },
+  { key: "reports",  label: "Open Reports",   tone: "var(--red)",     mode: "daily",      unit: "reports opened", context: "open right now" }
+];
+
+const PP_HUES = ["var(--violet)", "var(--cyan)", "var(--amber)", "var(--magenta)", "var(--lime)", "var(--ok)"];
+
+function PulseIcon({ name, size = 16 }: { name: PulseMetric; size?: number }) {
+  const p: Record<PulseMetric, React.ReactNode> = {
+    creators: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>,
+    tracks: <><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></>,
+    visitors: <><circle cx="12" cy="12" r="10" /><path d="M2 12h20" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></>,
+    plays: <polygon points="6 3 20 12 6 21 6 3" />,
+    loves: <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />,
+    comments: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
+    reports: <><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" /><path d="M12 9v4" /><path d="M12 17h.01" /></>
+  };
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      {p[name]}
+    </svg>
+  );
+}
+
+function PulseSpark({ points, tone }: { points: number[]; tone: string }) {
+  if (!points || points.length < 2) return <div className="pp-spark-empty" />;
+  const max = Math.max(...points, 1);
+  const pts = points.map((v, i) => `${(i / (points.length - 1)) * 100},${28 - (v / max) * 26}`).join(" ");
+  return (
+    <svg className="pp-spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden>
+      <polygon points={`0,30 ${pts} 100,30`} fill={tone} opacity=".12" />
+      <polyline points={pts} fill="none" stroke={tone} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+function PulseChart({ gid, days, values, prevValues, prevDays, tone, compare, unit, cumulative, zeroBased }: {
+  gid: string; days: string[]; values: number[]; prevValues: number[]; prevDays: string[];
+  tone: string; compare: boolean; unit: string; cumulative: boolean; zeroBased: boolean;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const plotRef = useRef<HTMLDivElement | null>(null);
+  const W = 1000, H = 280;
+  const n = values.length;
+
+  const prevAt = (i: number) => prevValues.length ? prevValues[Math.round((i / Math.max(n - 1, 1)) * (prevValues.length - 1))] ?? 0 : 0;
+  const prevDayAt = (i: number) => prevDays.length ? prevDays[Math.round((i / Math.max(n - 1, 1)) * (prevDays.length - 1))] ?? "" : "";
+
+  const pool = compare && prevValues.length ? [...values, ...prevValues] : values;
+  const rawMax = Math.max(...pool, 1);
+  const rawMin = pool.length ? Math.min(...pool) : 0;
+  const niceStep = (span: number) => {
+    const raw = Math.max(span, 1) / 4;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const norm = raw / mag;
+    return Math.max(1, (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag);
+  };
+  const step = zeroBased ? niceStep(rawMax) : niceStep(Math.max(rawMax - rawMin, 1));
+  const lo = zeroBased ? 0 : Math.max(0, Math.floor((rawMin - step * 0.5) / step) * step);
+  const hi = zeroBased
+    ? Math.max(Math.ceil(rawMax / step) * step, step)
+    : Math.max(Math.ceil((rawMax + step * 0.5) / step) * step, lo + step);
+
+  const xAt = (i: number) => (i / Math.max(n - 1, 1)) * W;
+  const yAt = (v: number) => H - ((v - lo) / (hi - lo)) * H;
+
+  const pathOf = (get: (i: number) => number) => {
+    if (n === 0) return "";
+    const pts = Array.from({ length: n }, (_, i) => [xAt(i), yAt(get(i))] as const);
+    if (n === 1) return `M ${pts[0][0]} ${pts[0][1]}`;
+    let d = `M ${pts[0][0]} ${pts[0][1]}`;
+    for (let i = 0; i < n - 1; i++) {
+      const p0 = pts[i - 1] ?? pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] ?? p2;
+      d += ` C ${p1[0] + (p2[0] - p0[0]) / 6} ${p1[1] + (p2[1] - p0[1]) / 6}, ${p2[0] - (p3[0] - p1[0]) / 6} ${p2[1] - (p3[1] - p1[1]) / 6}, ${p2[0]} ${p2[1]}`;
+    }
+    return d;
+  };
+
+  const curPath = pathOf((i) => values[i]);
+  const prevPath = pathOf(prevAt);
+  const area = `${curPath} L ${W} ${H} L 0 ${H} Z`;
+  const yTicks: number[] = [];
+  for (let v = lo; v <= hi + 1e-9; v += step) yTicks.push(Math.round(v));
+  const fmtTick = (v: number) => (hi - lo) < Math.max(hi, 1) * 0.05
+    ? v.toLocaleString()
+    : v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : String(v);
+
+  const wanted = Math.min(6, n);
+  const idxs = [...new Set(Array.from({ length: wanted }, (_, k) => Math.round((k / Math.max(wanted - 1, 1)) * (n - 1))))];
+  const xLabels = idxs.map((i) => ({ i, text: new Date(days[i] + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }) }));
+
+  const onMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = plotRef.current; if (!el) return;
+    const r = el.getBoundingClientRect();
+    setHover(Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left) / r.width) * (n - 1)))));
+  };
+
+  const pct = hover !== null ? (xAt(hover) / W) * 100 : 0;
+  const side = pct > 72 ? "right" : pct < 28 ? "left" : "center";
+  const fmtDay = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+
+  return (
+    <div className="adm-daily-chart-wrap">
+      <div className="adm-daily-legend">
+        <span><i style={{ background: tone, boxShadow: `0 0 8px ${tone}` }} />{cumulative ? "Total over time" : unit}</span>
+        {compare && prevValues.length > 0 && <span><i className="pp-ghost" />Previous period</span>}
+      </div>
+      <div className="adm-line-body">
+        <div className="adm-line-yaxis">
+          {yTicks.map((v, i) => <span key={i}>{fmtTick(v)}</span>)}
+        </div>
+        <div className="adm-line-plot pp-plot" ref={plotRef} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
+          <svg className="adm-line-svg" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+            <defs>
+              <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={tone} stopOpacity=".32" />
+                <stop offset="100%" stopColor={tone} stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            {yTicks.map((_, i) => {
+              const y = (i / (yTicks.length - 1)) * H;
+              return <line key={i} x1="0" y1={y} x2={W} y2={y} stroke="rgba(167,139,250,.09)" strokeDasharray="4 5" vectorEffect="non-scaling-stroke" />;
+            })}
+            <path d={area} fill={`url(#${gid})`} />
+            {compare && prevValues.length > 0 && (
+              <path d={prevPath} fill="none" stroke="var(--faint)" strokeWidth="1.6" strokeDasharray="5 5" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            )}
+            <path d={curPath} fill="none" stroke={tone} strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" style={{ filter: `drop-shadow(0 2px 8px ${tone})` }} />
+            {hover !== null && <line x1={xAt(hover)} y1="0" x2={xAt(hover)} y2={H} stroke="rgba(243,238,255,.28)" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
+          </svg>
+          {hover !== null && (
+            <>
+              <i className="adm-line-dot" style={{ left: `${pct}%`, top: `${(yAt(values[hover]) / H) * 100}%`, borderColor: tone, boxShadow: `0 0 10px ${tone}` }} />
+              {compare && prevValues.length > 0 && (
+                <i className="adm-line-dot" style={{ left: `${pct}%`, top: `${(yAt(prevAt(hover)) / H) * 100}%`, borderColor: "var(--faint)", boxShadow: "none" }} />
+              )}
+              <div className={`adm-daily-tip ${side}`} style={{ left: `${pct}%` }}>
+                <b>{fmtDay(days[hover])}</b>
+                <u><i style={{ background: tone }} />{values[hover].toLocaleString()} {cumulative ? "total" : unit}</u>
+                {compare && prevValues.length > 0 && (
+                  <u><i style={{ background: "var(--faint)" }} />{prevAt(hover).toLocaleString()} · {fmtDay(prevDayAt(hover))}</u>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="adm-line-xaxis">
+        {xLabels.map((l) => <span key={l.i}>{l.text}</span>)}
+      </div>
+    </div>
+  );
+}
+
+function PulseBreakdown({ metric, data }: { metric: PulseMetric; data: any }) {
+  const b = data?.breakdown ?? {};
+  const rows: { label: string; value: number }[] = [];
+  if (metric === "creators") rows.push(
+    { label: "Verified in range", value: Number(b.verified ?? 0) },
+    { label: "Unverified in range", value: Number(b.unverified ?? 0) },
+    { label: "Lifetime creators", value: Number(b.lifetime ?? 0) });
+  if (metric === "tracks") rows.push(
+    { label: "Live", value: Number(b.live ?? 0) }, { label: "Hidden", value: Number(b.hidden ?? 0) },
+    { label: "Deleted", value: Number(b.deleted ?? 0) }, { label: "Uploads", value: Number(b.upload ?? 0) },
+    { label: "Synthesized", value: Number(b.synth ?? 0) }, { label: "YouTube", value: Number(b.youtube ?? 0) });
+  if (metric === "visitors") rows.push(
+    { label: "New browsers in range", value: Number(data.total ?? 0) },
+    { label: "Returning in range", value: Number(b.returning ?? 0) },
+    { label: "Views in range", value: Number(b.views ?? 0) });
+  if (metric === "reports") rows.push(
+    { label: "Open", value: Number(b.open ?? 0) },
+    { label: "Reviewing", value: Number(b.reviewing ?? 0) },
+    { label: "Actioned", value: Number(b.actioned ?? 0) },
+    { label: "Dismissed", value: Number(b.dismissed ?? 0) },
+    { label: "Resolved", value: Number(b.resolved ?? 0) },
+    { label: "Lifetime reports", value: Number(b.lifetime ?? 0) });
+  const top: { label: string; value: number }[] = Array.isArray(b.top) ? b.top : [];
+  if (!rows.length && !top.length) return null;
+  const maxRow = Math.max(...rows.map((r) => r.value), 1);
+  const maxTop = Math.max(...top.map((t) => t.value), 1);
+
+  return (
+    <div className="pp-breakdowns">
+      {rows.length > 0 && (
+        <section className="pp-section">
+          <h4 className="adm-sect-title">Breakdown</h4>
+          <div className="pp-bd">
+            {rows.map((r, i) => (
+              <div key={r.label} className="pp-bd-row">
+                <span className="pp-bd-label">{r.label}</span>
+                <div className="pp-bd-bar"><div style={{ width: `${(r.value / maxRow) * 100}%`, background: PP_HUES[i % PP_HUES.length] }} /></div>
+                <b>{r.value.toLocaleString()}</b>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      {top.length > 0 && (
+        <section className="pp-section">
+          <h4 className="adm-sect-title">Top tracks in range</h4>
+          <div className="pp-bd">
+            {top.map((t, i) => (
+              <div key={t.label + i} className="pp-bd-row ranked">
+                <span className={`adm-rank ${i === 0 ? "g1" : i === 1 ? "g2" : i === 2 ? "g3" : ""}`}>{i + 1}</span>
+                <span className="pp-bd-label" title={t.label}>{t.label}</span>
+                <div className="pp-bd-bar"><div style={{ width: `${(t.value / maxTop) * 100}%`, background: PP_HUES[i % PP_HUES.length] }} /></div>
+                <b>{t.value.toLocaleString()}</b>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function PlatformPulseTab() {
+  const [metric, setMetric] = useState<PulseMetric>("creators");
+  const [range, setRange] = useState(30);
+  const [compare, setCompare] = useState(true);
+  const [mode, setMode] = useState<"daily" | "cumulative">("cumulative");
+  const [summary, setSummary] = useState<any | null>(null);
+  const [summaryErr, setSummaryErr] = useState<string | null>(null);
+  const [detail, setDetail] = useState<any | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [nonce, setNonce] = useState(0);
+  const detailCache = useRef(new Map<string, any>());
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+
+  const meta = PULSE_META.find((m) => m.key === metric)!;
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setSummaryErr(null);
+    fetch("/api/admin/pulse-summary", { cache: "no-store", signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`Summary failed (${r.status})`))))
+      .then((j) => { setSummary(j); setSummaryErr(null); })
+      .catch((e) => { if (e?.name !== "AbortError") { setSummary(null); setSummaryErr(e?.message ?? "Summary unavailable"); } });
+    return () => ctrl.abort();
+  }, [nonce]);
+
+  useEffect(() => { setMode(PULSE_META.find((m) => m.key === metric)!.mode); }, [metric]);
+
+  useEffect(() => {
+    const key = `${metric}:${range}`;
+    const hit = detailCache.current.get(key);
+    if (hit) { setDetail(hit); setLoading(false); setError(null); return; }
+    const ctrl = new AbortController();
+    setLoading(true); setError(null);
+    const to = new Date();
+    const from = new Date(to);
+    from.setDate(from.getDate() - (range - 1)); from.setHours(0, 0, 0, 0);
+    fetch(`/api/admin/metric-detail?metric=${metric}&from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`, { cache: "no-store", signal: ctrl.signal })
+      .then(async (r) => { if (!r.ok) throw new Error(`Request failed (${r.status})`); return r.json(); })
+      .then((j) => { detailCache.current.set(key, j); setDetail(j); setLoading(false); })
+      .catch((e) => { if (e?.name !== "AbortError") { setError(e?.message ?? "Failed to load"); setLoading(false); } });
+    return () => ctrl.abort();
+  }, [metric, range, nonce]);
+
+  const onTabsKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const idx = PULSE_META.findIndex((m) => m.key === metric);
+    let next = idx;
+    if (e.key === "ArrowRight") next = (idx + 1) % PULSE_META.length;
+    else if (e.key === "ArrowLeft") next = (idx - 1 + PULSE_META.length) % PULSE_META.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = PULSE_META.length - 1;
+    else return;
+    e.preventDefault();
+    setMetric(PULSE_META[next].key);
+    tabsRef.current?.querySelectorAll<HTMLButtonElement>(".pp-card")[next]?.focus();
+  };
+
+  const refresh = () => { detailCache.current.clear(); setNonce((n) => n + 1); };
+
+  const daily: { day: string; value: number }[] = detail?.series ?? [];
+  const prevDaily: { day: string; value: number }[] = detail?.prev_series ?? [];
+  const days = daily.map((d) => d.day);
+  const dailyVals = daily.map((d) => Number(d.value ?? 0));
+  const prevVals = prevDaily.map((d) => Number(d.value ?? 0));
+  const total = Number(detail?.total ?? 0);
+  const prevTotal = Number(detail?.prev_total ?? 0);
+  const baseline = Number(detail?.baseline ?? 0);
+  const endTotal = baseline + total;
+  const cumFrom = (arr: number[], start: number) => arr.reduce<number[]>((acc, v) => { acc.push((acc[acc.length - 1] ?? start) + v); return acc; }, []);
+  const values = mode === "cumulative" ? cumFrom(dailyVals, baseline) : dailyVals;
+  const prevValues = mode === "cumulative" ? cumFrom(prevVals, Math.max(0, baseline - prevTotal)) : prevVals;
+  const deltaPct = prevTotal > 0 ? Math.round(((total - prevTotal) / prevTotal) * 1000) / 10 : null;
+  const avg = dailyVals.length ? total / dailyVals.length : 0;
+  const bestIdx = dailyVals.length ? dailyVals.indexOf(Math.max(...dailyVals)) : -1;
+  const bestDay = bestIdx >= 0 && dailyVals[bestIdx] > 0 ? days[bestIdx] : null;
+
+  return (
+    <div className="pp-root">
+      <div className="adm-head">
+        <div>
+          <h1 className="adm-h1">Platform <span>Pulse</span></h1>
+          <p className="adm-sub">A dedicated trend for every metric that matters.</p>
+        </div>
+        <div className="adm-head-right">
+          <div className="adm-range" role="group" aria-label="Date range">
+            {[7, 30, 90, 180].map((r) => (
+              <button key={r} className={`adm-range-btn${range === r ? " on" : ""}`} onClick={() => setRange(r)}>{r}d</button>
+            ))}
+          </div>
+          <button className={`pp-switch${compare ? " on" : ""}`} aria-pressed={compare} onClick={() => setCompare(!compare)}>
+            <i />vs previous
+          </button>
+          <button className="adm-icon" onClick={refresh} aria-label="Refresh" title="Refresh">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
+          </button>
+        </div>
+      </div>
+
+      {summaryErr && !summary && (
+        <div className="adm-warn" style={{ marginBottom: 12, alignItems: "center" }}>
+          <AlertTriangle size={15} />
+          <span>Metric summary unavailable — {summaryErr}.</span>
+          <button className="adm-btn sm" style={{ marginLeft: "auto" }} onClick={() => setNonce((n) => n + 1)}>
+            <RefreshCw size={12} /> Retry
+          </button>
+        </div>
+      )}
+
+      <div className="pp-cards" ref={tabsRef} role="tablist" aria-label="Metrics" onKeyDown={onTabsKey}>
+        {PULSE_META.map((m) => {
+          const s = summary?.[m.key];
+          const active = m.key === metric;
+          const d = s?.delta;
+          return (
+            <button
+              key={m.key}
+              role="tab"
+              aria-selected={active}
+              tabIndex={active ? 0 : -1}
+              className={`pp-card${active ? " on" : ""}`}
+              style={{ ["--tone" as any]: m.tone }}
+              onClick={() => setMetric(m.key)}
+            >
+              <span className="pp-card-top">
+                <span className="pp-card-ico"><PulseIcon name={m.key} size={14} /></span>
+                <span className="pp-card-label">{m.label}</span>
+              </span>
+              <b className="pp-card-value">{s ? nf(Number(s.value ?? 0)) : summaryErr ? "—" : "…"}</b>
+              <span className={`pp-card-delta ${d == null ? "flat" : d > 0 ? "up" : d < 0 ? "down" : "flat"}`}>
+                {d == null ? "no prior 30d" : `${d > 0 ? "▲" : d < 0 ? "▼" : "◆"} ${Math.abs(d)}% · 30d`}
+              </span>
+              <PulseSpark points={Array.isArray(s?.spark) ? s.spark.map(Number) : []} tone={m.tone} />
+            </button>
+          );
+        })}
+      </div>
+
+      <section className="adm-panel pp-detail" style={{ ["--tone" as any]: meta.tone }}>
+        <div className="adm-panel-head pp-detail-head">
+          <h2 className="adm-panel-title"><span className="pp-detail-ico"><PulseIcon name={meta.key} size={16} /></span>{meta.label}</h2>
+          <div className="pp-mode" role="group" aria-label="Chart mode">
+            <button className={`pp-mode-btn${mode === "daily" ? " on" : ""}`} onClick={() => setMode("daily")}>Daily</button>
+            <button className={`pp-mode-btn${mode === "cumulative" ? " on" : ""}`} onClick={() => setMode("cumulative")}>Cumulative</button>
+          </div>
+          <span className="adm-panel-note">{range} days · live</span>
+        </div>
+
+        {loading && (
+          <div>
+            <div className="adm-skel" style={{ height: 280, borderRadius: 14 }} />
+            <div className="adm-skel" style={{ height: 64, borderRadius: 12, marginTop: 12 }} />
+            <div className="adm-skel" style={{ height: 130, borderRadius: 12, marginTop: 12 }} />
+          </div>
+        )}
+
+        {!loading && error && (
+          <div className="pp-error">
+            <p>{error}</p>
+            <button className="adm-btn primary" onClick={() => setNonce((n) => n + 1)}>Retry</button>
+          </div>
+        )}
+
+        {!loading && !error && detail && (
+          <>
+            <div className="pp-delta-row">
+              {compare && deltaPct !== null ? (
+                <span className={`pp-delta ${deltaPct > 0 ? "up" : deltaPct < 0 ? "down" : "flat"}`}>
+                  {deltaPct > 0 ? "▲" : deltaPct < 0 ? "▼" : "◆"} {Math.abs(deltaPct)}% vs previous {range} days
+                </span>
+              ) : (
+                <span className="pp-delta flat">{compare ? "No baseline in previous period" : "Comparison off"}</span>
+              )}
+              <span className="pp-context"><b>{nf(Number(summary?.[meta.key]?.value ?? 0))}</b> {meta.context}</span>
+            </div>
+
+          <div className="pp-recon">
+            <span><em>Before window</em><b>{nf(baseline)}</b></span>
+            <i>+</i>
+            <span><em>In window</em><b>{nf(total)}</b></span>
+            <i>=</i>
+            <span className="now"><em>Total now</em><b>{nf(endTotal)}</b></span>
+          </div>
+
+          {total === 0 && prevTotal === 0 ? (
+              <div className="adm-daily-empty"><BarChart2 size={22} /><span>No {meta.unit} recorded in this period.</span></div>
+            ) : (
+              <PulseChart
+                gid={`pp-area-${meta.key}`}
+                days={days} values={values} prevValues={prevValues} prevDays={prevDaily.map((d) => d.day)}
+                tone={meta.tone} compare={compare} unit={meta.unit} cumulative={mode === "cumulative"} zeroBased={mode === "daily"}
+              />
+            )}
+
+            <div className="pp-stats">
+              <div><b>{nf(total)}</b><em>In range</em></div>
+              <div><b>{nf(prevTotal)}</b><em>Prev period</em></div>
+              <div><b>{avg >= 10 ? Math.round(avg).toLocaleString() : avg.toFixed(1)}</b><em>Avg / day</em></div>
+              <div><b>{bestDay ? new Date(bestDay + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "—"}</b><em>Best day{bestDay ? ` · ${dailyVals[bestIdx]}` : ""}</em></div>
+            </div>
+
+            <PulseBreakdown metric={meta.key} data={detail} />
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/* ══════════════ daily traffic chart (line) ══════════════ */
+
+function DailyTrafficChart({ series }: { series: { day: string; views: number; visitors: number }[] }) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const plotRef = useRef<HTMLDivElement | null>(null);
+
+  if (!series || series.length === 0) {
+    return (
+      <div className="adm-daily-empty">
+        <BarChart2 size={22} />
+        <span>No traffic in this period.</span>
+      </div>
+    );
+  }
+
+  const W = 1000, H = 240;
+  const rawMax = Math.max(...series.map((d) => Math.max(d.views, d.visitors)), 1);
+  const mag = Math.pow(10, Math.floor(Math.log10(rawMax)));
+  const max = Math.max(Math.ceil(rawMax / mag) * mag, 4);
+
+  const xAt = (i: number) => (i / Math.max(series.length - 1, 1)) * W;
+  const yAt = (v: number) => H - (v / max) * H;
+
+  const line = (key: "views" | "visitors") => {
+    const pts = series.map((d, i) => [xAt(i), yAt(d[key])] as const);
+    if (pts.length === 1) return `M ${pts[0][0]} ${pts[0][1]}`;
+    let path = `M ${pts[0][0]} ${pts[0][1]}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] ?? pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] ?? p2;
+      path += ` C ${p1[0] + (p2[0] - p0[0]) / 6} ${p1[1] + (p2[1] - p0[1]) / 6}, ${p2[0] - (p3[0] - p1[0]) / 6} ${p2[1] - (p3[1] - p1[1]) / 6}, ${p2[0]} ${p2[1]}`;
+    }
+    return path;
+  };
+
+  const viewsLine = line("views");
+  const visitorsLine = line("visitors");
+
+  const area = (path: string) => `${path} L ${W} ${H} L 0 ${H} Z`;
+  const yTicks = [1, 0.75, 0.5, 0.25, 0].map((t) => Math.round(t * max));
+
+  const labelIdx: number[] = [];
+  const wanted = Math.min(6, series.length);
+  for (let k = 0; k < wanted; k++) labelIdx.push(Math.round((k / Math.max(wanted - 1, 1)) * (series.length - 1)));
+  const xLabels = [...new Set(labelIdx)].map((i) => ({
+    i,
+    text: new Date(series[i].day + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })
+  }));
+
+  const onMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = plotRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const ratio = (e.clientX - rect.left) / rect.width;
+    setHoverIdx(Math.max(0, Math.min(series.length - 1, Math.round(ratio * (series.length - 1)))));
+  };
+
+  const hover = hoverIdx !== null ? series[hoverIdx] : null;
+  const tipPct = hoverIdx !== null ? (xAt(hoverIdx) / W) * 100 : 0;
+  const tipSide = tipPct > 72 ? "right" : tipPct < 28 ? "left" : "center";
+
+  return (
+    <div className="adm-daily-chart-wrap">
+      <div className="adm-daily-legend">
+        <span><i className="views" />Views</span>
+        <span><i className="visitors" />Visitors</span>
+        <span className="adm-daily-range">{series.length} days</span>
+      </div>
+
+      <div className="adm-line-body">
+        <div className="adm-line-yaxis">
+          {yTicks.map((v, i) => <span key={i}>{v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : v}</span>)}
+        </div>
+
+        <div className="adm-line-plot" ref={plotRef} onMouseMove={onMove} onMouseLeave={() => setHoverIdx(null)}>
+          <svg className="adm-line-svg" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="dlViews" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#ec4899" stopOpacity=".34" />
+                <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0" />
+              </linearGradient>
+              <linearGradient id="dlVisitors" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#22d3ee" stopOpacity=".26" />
+                <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+              </linearGradient>
+              <linearGradient id="dlStrokeV" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#8b5cf6" /><stop offset="100%" stopColor="#ec4899" />
+              </linearGradient>
+              <linearGradient id="dlStrokeS" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#22d3ee" /><stop offset="100%" stopColor="#38bdf8" />
+              </linearGradient>
+            </defs>
+
+            {yTicks.map((_, i) => {
+              const y = (i / (yTicks.length - 1)) * H;
+              return <line key={i} x1="0" y1={y} x2={W} y2={y} stroke="rgba(167,139,250,.09)" strokeDasharray="4 5" vectorEffect="non-scaling-stroke" />;
+            })}
+
+            <path d={area(viewsLine)} fill="url(#dlViews)" />
+            <path d={area(visitorsLine)} fill="url(#dlVisitors)" />
+            <path d={viewsLine} fill="none" stroke="url(#dlStrokeV)" strokeWidth="2.25" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            <path d={visitorsLine} fill="none" stroke="url(#dlStrokeS)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+
+            {hover && hoverIdx !== null && (
+              <line x1={xAt(hoverIdx)} y1="0" x2={xAt(hoverIdx)} y2={H} stroke="rgba(243,238,255,.28)" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+            )}
+          </svg>
+
+          {hover && hoverIdx !== null && (
+            <>
+              <i className="adm-line-dot views" style={{ left: `${tipPct}%`, top: `${(yAt(hover.views) / H) * 100}%` }} />
+              <i className="adm-line-dot visitors" style={{ left: `${tipPct}%`, top: `${(yAt(hover.visitors) / H) * 100}%` }} />
+              <div className={`adm-daily-tip ${tipSide}`} style={{ left: `${tipPct}%` }}>
+                <b>{new Date(hover.day + "T00:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })}</b>
+                <u><i className="views" />{hover.views.toLocaleString()} views</u>
+                <u><i className="visitors" />{hover.visitors.toLocaleString()} visitors</u>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="adm-line-xaxis">
+        {xLabels.map((l) => <span key={l.i}>{l.text}</span>)}
+      </div>
+    </div>
   );
 }
 
@@ -1514,7 +2092,7 @@ export default function AdminConsole() {
       const el = document.activeElement;
       const typing = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
       if (e.key === "/" && !typing) { e.preventDefault(); searchRef.current?.focus(); }
-      if (!typing && !e.metaKey && !e.ctrlKey && /^[1-6]$/.test(e.key)) setTab(TABS[Number(e.key) - 1].id);
+      if (!typing && !e.metaKey && !e.ctrlKey && /^[1-7]$/.test(e.key)) setTab(TABS[Number(e.key) - 1].id);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -1722,8 +2300,6 @@ export default function AdminConsole() {
     toast.push({ kind: "ok", msg: `View “${v.name}” applied.` });
   };
 
-  const sparkSignups = useMemo(() => (ov?.series ?? []).slice(-14).map((s) => s.signups), [ov]);
-  const sparkUploads = useMemo(() => (ov?.series ?? []).slice(-14).map((s) => s.uploads), [ov]);
 
   /* ── gates ── */
   if (gate === "loading") {
@@ -1826,8 +2402,8 @@ export default function AdminConsole() {
           <>
             <div className="adm-head">
               <div>
-                <h1 className="adm-h1">Platform <span>pulse</span></h1>
-                <p className="adm-sub">Everything happening across I Love AI Music, right now.</p>
+                <h1 className="adm-h1">Platform <span>snapshot</span></h1>
+<p className="adm-sub">Everything happening across I Love AI Music, right now.</p>
               </div>
               <div className="adm-head-right">
                 <button className="adm-btn" onClick={() => setTab("creators")}><Users size={14} /> Manage creators</button>
@@ -1846,8 +2422,8 @@ export default function AdminConsole() {
             ) : ov ? (
               <>
                 <div className="adm-stats">
-                  <StatTile icon={<Users size={14} />} label="Creators" value={ov.totals.creators} tone="var(--cyan)" delta={ov.totals.creatorsToday} foot={`${ov.totals.unverified} unverified`} spark={sparkSignups} />
-                  <StatTile icon={<Music2 size={14} />} label="Live tracks" value={ov.totals.live} tone="var(--magenta)" delta={ov.totals.tracksToday} foot={`${ov.totals.tracks} total · ${ov.totals.hidden} hidden · ${ov.totals.deleted} deleted`} spark={sparkUploads} />
+                  <StatTile icon={<Users size={14} />} label="Creators" value={ov.totals.creators} tone="var(--cyan)" delta={ov.totals.creatorsToday} foot={`${ov.totals.unverified} unverified`} />
+                  <StatTile icon={<Music2 size={14} />} label="Live tracks" value={ov.totals.live} tone="var(--magenta)" delta={ov.totals.tracksToday} foot={`${ov.totals.tracks} total · ${ov.totals.hidden} hidden · ${ov.totals.deleted} deleted`} />
                   <StatTile icon={<Users size={14} />} label="Total Visitors" value={ov.totals.totalVisitors} tone="var(--cyan)" foot="lifetime unique browsers" />
                   <StatTile icon={<Play size={14} />} label="Total plays" value={ov.totals.plays} tone="var(--violet)" foot="across live catalog" />
                   <StatTile icon={<Heart size={14} />} label="Loves" value={ov.totals.likes} tone="var(--red)" foot="creator appreciation" />
@@ -2217,17 +2793,20 @@ export default function AdminConsole() {
         {/* ═══ INSIGHTS ═══ */}
         {tab === "insights" && <InsightsTab />}
 
-        {/* ═══ SYSTEM ═══ */}
-        {tab === "system" && <SystemTab />}
+{/* ═══ SYSTEM ═══ */}
+{tab === "system" && <SystemTab onBack={() => setTab("overview")} />}
+
+{/* ═══ PLATFORM PULSE ═══ */}
+{tab === "pulse" && <PlatformPulseTab />}
       </main>
 
-      <nav className="adm-tabs-mobile" aria-label="Console sections">
-        {TABS.map((t) => (
-          <button key={t.id} className={`adm-tab-m${tab === t.id ? " on" : ""}`} onClick={() => setTab(t.id)} aria-current={tab === t.id}>
-            {t.icon}<span>{t.label}</span>
-          </button>
-        ))}
-      </nav>
+<nav className="adm-tabs-mobile" aria-label="Console sections">
+{TABS.map((t) => (
+<button key={t.id} className={`adm-tab-m${tab === t.id ? " on" : ""}`} onClick={() => setTab(t.id)} aria-current={tab === t.id}>
+{t.icon}<span>{t.short ?? t.label}</span>
+</button>
+))}
+</nav>
 
       {drawerCreator && (
         <CreatorDrawer

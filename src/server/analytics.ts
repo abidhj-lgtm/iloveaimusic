@@ -106,6 +106,21 @@ async function resolveViewerId(req: Request): Promise<string | null> {
   }
 }
 
+/** Get the role of a profile by ID (used to exclude staff from analytics). */
+async function getProfileRole(profileId: string): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `${rest()}/profiles?id=eq.${profileId}&select=role&limit=1`,
+      { headers: H(), cache: "no-store" }
+    );
+    if (!res.ok) return null;
+    const rows = await res.json();
+    return rows?.[0]?.role ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Record a track view. Fire-and-forget — never throws.
  *
@@ -122,7 +137,8 @@ async function resolveViewerId(req: Request): Promise<string | null> {
 export async function recordTrackView(
   trackId: string,
   req: Request,
-  viewerId?: string | null
+  viewerId?: string | null,
+  context: string = "track_page"
 ): Promise<void> {
   try {
     // Rule: Opt-out respected (DNT header)
@@ -130,18 +146,27 @@ export async function recordTrackView(
 
     const info = getVisitorInfo(req, `/track/${trackId}`);
     const vid = viewerId && UUID_RE.test(viewerId) ? viewerId : await resolveViewerId(req);
+
+    // Exclude admin and moderator views from analytics
+    if (vid) {
+      const profile = await getProfileRole(vid);
+      if (profile === "admin" || profile === "moderator") return;
+    }
+
     await rpc("record_track_view", {
       p_track_id: trackId,
       p_viewer_id: vid,
-      p_ip: info.ip,
-      p_ua: info.ua,
-      p_referer: info.referer,
-      p_landing_path: info.landingPath,
-      p_country: info.country
+      p_visitor_hash: info.hash,
+      p_referrer: info.referrer,
+      p_country: info.country,
+      p_is_new: info.isNew,
+      p_play_context: context
     });
   } catch (err) {
-    // Analytics must never break the page
-    reportError(err, { route: "analytics:recordTrackView", trackId });
+    // Silent fail — never block the user's action
+    if (process.env.NODE_ENV === "development") {
+      console.error("[analytics] recordTrackView failed:", err);
+    }
   }
 }
 
@@ -157,19 +182,31 @@ export async function recordProfileView(
   viewerId?: string | null
 ): Promise<void> {
   try {
+    // Rule: Opt-out respected (DNT header)
+    if (req.headers.get("dnt") === "1") return;
+
     const info = getVisitorInfo(req, `/profile/${profileId}`);
     const vid = viewerId && UUID_RE.test(viewerId) ? viewerId : await resolveViewerId(req);
+
+    // Exclude admin and moderator views from analytics
+    if (vid) {
+      const profile = await getProfileRole(vid);
+      if (profile === "admin" || profile === "moderator") return;
+    }
+
     await rpc("record_profile_view", {
       p_profile_id: profileId,
       p_viewer_id: vid,
-      p_ip: info.ip,
-      p_ua: info.ua,
-      p_referer: info.referer,
-      p_landing_path: info.landingPath,
-      p_country: info.country
+      p_visitor_hash: info.hash,
+      p_referrer: info.referrer,
+      p_country: info.country,
+      p_is_new: info.isNew
     });
   } catch (err) {
-    reportError(err, { route: "analytics:recordProfileView", profileId });
+    // Silent fail — never block the user's action
+    if (process.env.NODE_ENV === "development") {
+      console.error("[analytics] recordProfileView failed:", err);
+    }
   }
 }
 

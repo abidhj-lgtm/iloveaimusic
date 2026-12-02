@@ -78,14 +78,18 @@ export async function GET(req: NextRequest) {
     }
 
     // 3. Fetch data in parallel
-    const [currentStats, compStats, referrers, countries, topGrowing, creatorHealth, retention] = await Promise.all([
+    const [currentStats, compStats, referrers, countries, topGrowing, creatorHealth, retention, dailySeries] = await Promise.all([
       fetchRangeStats(from, to),
       compare !== "none" ? fetchRangeStats(compFrom, compTo) : Promise.resolve({}),
       rpc("get_referrer_breakdown", { p_from: from.toISOString(), p_to: to.toISOString() }),
       rpc("get_country_breakdown", { p_from: from.toISOString(), p_to: to.toISOString() }),
       rpc("get_top_growing_tracks", { p_from: from.toISOString(), p_to: to.toISOString() }),
       rpc("get_creator_health", { p_from: from.toISOString(), p_to: to.toISOString() }),
-      rpc("get_retention_metrics", { p_from: from.toISOString(), p_to: to.toISOString() })
+      rpc("get_retention_metrics", { p_from: from.toISOString(), p_to: to.toISOString() }),
+      rpc("get_daily_traffic_series", { 
+        p_from: from.toISOString(), 
+        p_to: new Date().toISOString() 
+      })
     ]);
 
     // 4. Calculate deltas
@@ -110,7 +114,27 @@ export async function GET(req: NextRequest) {
       countries: countries ?? [],
       topGrowing: topGrowing ?? [],
       creatorHealth: creatorHealth?.[0] ?? { active_creators: 0, dormant_creators: 0, top_creators: [] },
-      retention: retention?.[0] ?? { dau: 0, wau: 0, mau: 0, active_in_range: 0, returning_in_range: 0, return_rate_pct: 0, return_rate_7d: 0, return_rate_30d: 0 }
+      retention: retention?.[0] ?? { dau: 0, wau: 0, mau: 0, active_in_range: 0, returning_in_range: 0, return_rate_pct: 0, return_rate_7d: 0, return_rate_30d: 0 },
+      dailySeries: (() => {
+        const raw = (dailySeries ?? []) as any[];
+        const byDay = new Map(raw.map((r) => [String(r.day), { views: Number(r.views ?? 0), visitors: Number(r.visitors ?? 0) }]));
+        const out: { day: string; views: number; visitors: number }[] = [];
+        const cursor = new Date(from);
+        cursor.setHours(0, 0, 0, 0);
+        
+        // Include the full current day (not just midnight)
+        const end = new Date();
+        end.setHours(23, 59, 59, 999);
+        
+        while (cursor <= end) {
+          const key = cursor.toISOString().slice(0, 10);
+          const row = byDay.get(key) ?? { views: 0, visitors: 0 };
+          out.push({ day: key, views: row.views, visitors: row.visitors });
+          cursor.setDate(cursor.getDate() + 1);
+        }
+        
+        return out;
+      })()
     });
   } catch (err) {
     return serverError(err, "Could not load admin analytics.");

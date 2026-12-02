@@ -14,12 +14,15 @@ export function spanDays(from: Date, to: Date): number {
   return Math.round((utcKey(to) - utcKey(from)) / DAY) + 1;
 }
 
+export const DEFAULT_PRESET = "last90";
+
 export const PRESET_RANGES: Record<string, DateRange> = {
   get today() { const n = new Date(); return { from: startOfDay(n), to: endOfDay(n), label: "Today" }; },
   get yesterday() { const n = new Date(); return { from: startOfDay(shiftDays(n, -1)), to: endOfDay(shiftDays(n, -1)), label: "Yesterday" }; },
   get last7() { const n = new Date(); return { from: startOfDay(shiftDays(n, -6)), to: endOfDay(n), label: "Last 7 days" }; },
   get last30() { const n = new Date(); return { from: startOfDay(shiftDays(n, -29)), to: endOfDay(n), label: "Last 30 days" }; },
   get last90() { const n = new Date(); return { from: startOfDay(shiftDays(n, -89)), to: endOfDay(n), label: "Last 90 days" }; },
+  get last180() { const n = new Date(); return { from: startOfDay(shiftDays(n, -179)), to: endOfDay(n), label: "Last 180 days" }; },
   get thisMonth() { const n = new Date(); return { from: new Date(n.getFullYear(), n.getMonth(), 1), to: endOfDay(n), label: "This month" }; },
   get lastMonth() { const n = new Date(); return { from: new Date(n.getFullYear(), n.getMonth() - 1, 1), to: endOfDay(new Date(n.getFullYear(), n.getMonth(), 0)), label: "Last month" }; },
   get thisYear() { const n = new Date(); return { from: new Date(n.getFullYear(), 0, 1), to: endOfDay(n), label: "This year" }; },

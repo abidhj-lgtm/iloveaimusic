@@ -53,6 +53,28 @@ async function req(
   return Array.isArray(parsed) ? parsed : [parsed];
 }
 
+// Added RPC helper with cache-busting headers for live data
+async function rpc(fn: string, args: Record<string, unknown>): Promise<any> {
+  try {
+    const res = await fetch(`${rest()}/rpc/${fn}`, {
+      method: "POST",
+      headers: {
+        ...H(),
+        "Cache-Control": "no-cache, no-store, must-revalidate",
+        "Pragma": "no-cache"
+      },
+      body: JSON.stringify(args),
+      cache: "no-store",
+      next: { revalidate: 0 }
+    });
+    if (!res.ok) return null;
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
 /* ---------------- types ---------------- */
 
 export type Role = "user" | "moderator" | "admin";
@@ -107,6 +129,7 @@ export interface Overview {
     tracks: number; live: number; hidden: number; deleted: number;
     plays: number; likes: number; comments: number;
     playsToday: number; creatorsToday: number; tracksToday: number;
+    totalVisitors: number; // Added to prevent TS errors
   };
   series: { day: string; signups: number; uploads: number }[];
   sources: { key: string; label: string; count: number }[];
@@ -163,7 +186,7 @@ function stateOf(r: any): "live" | "hidden" | "deleted" {
 
 /* ---------------- snapshot (5s memo, one round-trip per table) ---------------- */
 
-interface Snap { profiles: any[]; tracks: any[]; comments: any[]; at: number }
+interface Snap { profiles: any[]; tracks: any[]; comments: any[]; likes: any[]; plays: any[]; at: number }
 let snap: Snap | null = null;
 let inflight: Promise<Snap> | null = null;
 
@@ -177,10 +200,34 @@ async function loadSnap(force = false): Promise<Snap> {
       req("tracks", "GET", { order: "created_at.desc", limit: 6000 })
     ]);
     let comments: any[] = [];
+    let likes: any[] = [];
+    let plays: any[] = [];
+    
     try {
       comments = await req("comments", "GET", { select: "id,track_id,user_id,created_at", limit: 6000 });
     } catch { /* comments table optional — degrade to zero counts */ }
-    const next: Snap = { profiles, tracks, comments, at: Date.now() };
+    
+    try {
+      const likesRes = await rpc("get_track_like_counts", {});
+      if (likesRes) {
+        likes = (likesRes as any[]).map((r: any) => ({
+          track_id: r.track_id,
+          count: Number(r.like_count ?? 0)
+        }));
+      }
+    } catch { /* likes RPC optional — degrade to zero counts */ }
+    
+    try {
+      const playsRes = await rpc("get_track_play_counts", {});
+      if (playsRes) {
+        plays = (playsRes as any[]).map((r: any) => ({
+          track_id: r.track_id,
+          count: Number(r.play_count ?? 0)
+        }));
+      }
+    } catch { /* plays RPC optional — degrade to zero counts */ }
+    
+    const next: Snap = { profiles, tracks, comments, likes, plays, at: Date.now() };
     snap = next;
     inflight = null;
     return next;
@@ -226,9 +273,30 @@ function commentMap(s: Snap) {
   return m;
 }
 
+function likeMap(s: Snap) {
+  const m = new Map<string, number>();
+  for (const l of s.likes) {
+    const k = String(l?.track_id ?? "");
+    if (!k) continue;
+    m.set(k, (m.get(k) ?? 0) + (l.count ?? 1));
+  }
+  return m;
+}
+
+function playMap(s: Snap) {
+  const m = new Map<string, number>();
+  for (const p of s.plays) {
+    const k = String(p?.track_id ?? "");
+    if (!k) continue;
+    m.set(k, p.count ?? 0);
+  }
+  return m;
+}
+
 function statsFor(s: Snap, profileId: string) {
   const out = emptyStats();
   const cm = commentMap(s);
+  const lm = likeMap(s);
   for (const t of s.tracks) {
     if (String(t?.user_id ?? "") !== profileId) continue;
     const st = stateOf(t);
@@ -236,14 +304,16 @@ function statsFor(s: Snap, profileId: string) {
     if (st === "deleted") { out.deleted++; continue; }
     if (st === "hidden") out.hidden++; else out.live++;
     out.plays += num(t?.plays);
-    out.likes += num(t?.like_count);
-    out.comments += cm.get(String(t?.id ?? "")) ?? num(t?.comment_count);
+    out.likes += lm.get(String(t?.id ?? "")) ?? 0;
+    out.comments += cm.get(String(t?.id ?? "")) ?? 0;
   }
   return out;
 }
 
 function buildCreators(s: Snap): Creator[] {
   const cm = commentMap(s);
+  const lm = likeMap(s);
+  const pm = playMap(s);
   const byUser = new Map<string, ReturnType<typeof emptyStats>>();
   for (const t of s.tracks) {
     const uid = String(t?.user_id ?? "");
@@ -254,9 +324,9 @@ function buildCreators(s: Snap): Creator[] {
     if (st === "deleted") acc.deleted++;
     else {
       if (st === "hidden") acc.hidden++; else acc.live++;
-      acc.plays += num(t?.plays);
-      acc.likes += num(t?.like_count);
-      acc.comments += cm.get(String(t?.id ?? "")) ?? num(t?.comment_count);
+      acc.plays += pm.get(String(t?.id ?? "")) ?? num(t?.plays);
+      acc.likes += lm.get(String(t?.id ?? "")) ?? 0;
+      acc.comments += cm.get(String(t?.id ?? "")) ?? 0;
     }
     byUser.set(uid, acc);
   }
@@ -268,6 +338,8 @@ function buildCreators(s: Snap): Creator[] {
 
 function buildTracks(s: Snap): AdminTrack[] {
   const cm = commentMap(s);
+  const lm = likeMap(s);
+  const pm = playMap(s);
   const people = new Map(s.profiles.map((p) => [String(p?.id ?? ""), p]));
   return s.tracks.map((t) => {
     const owner = people.get(String(t?.user_id ?? ""));
@@ -287,9 +359,9 @@ function buildTracks(s: Snap): AdminTrack[] {
       background: String(t?.background ?? ""),
       instrumental: !!t?.instrumental,
       duration: t?.duration == null ? null : num(t?.duration),
-      plays: num(t?.plays),
-      likes: num(t?.like_count),
-      comments: cm.get(String(t?.id ?? "")) ?? num(t?.comment_count),
+      plays: pm.get(String(t?.id ?? "")) ?? num(t?.plays),
+      likes: lm.get(String(t?.id ?? "")) ?? 0,
+      comments: cm.get(String(t?.id ?? "")) ?? 0,
       state: stateOf(t),
       visibility: String(t?.visibility ?? "public"),
       status: String(t?.status ?? "published"),
@@ -441,6 +513,17 @@ export async function platformOverview(): Promise<Overview> {
     { key: "youtube", label: "YouTube", count: tracks.filter((t) => t.source === "youtube").length }
   ];
 
+  let totalLikes = live.reduce((a, t) => a + t.likes, 0);
+  try {
+    const likesRes = await rpc("get_total_likes", {});
+    if (likesRes !== null) {
+      const parsed = Number(likesRes);
+      if (Number.isFinite(parsed)) totalLikes = parsed;
+    }
+  } catch {
+    // Silently fallback to snapshot calculation if RPC is not yet created
+  }
+
   let reports = { pending: 0, total: 0 };
   try {
     const rows = await req("reports", "GET", { select: "id,status", limit: 2000 });
@@ -450,23 +533,26 @@ export async function platformOverview(): Promise<Overview> {
     };
   } catch { /* reports optional */ }
 
+  const userCreators = creators.filter((c) => c.role === "user");
+
   return {
     totals: {
-      creators: creators.length,
+      creators: userCreators.length,
       admins: creators.filter((c) => c.role !== "user").length,
-      official: creators.filter((c) => c.isOfficial).length,
-      suspended: creators.filter((c) => c.suspended).length,
-      unverified: creators.filter((c) => !c.verified).length,
+      official: userCreators.filter((c) => c.isOfficial).length,
+      suspended: userCreators.filter((c) => c.suspended).length,
+      unverified: userCreators.filter((c) => !c.verified).length,
       tracks: tracks.length,
       live: live.length,
       hidden: tracks.filter((t) => t.state === "hidden").length,
       deleted: tracks.filter((t) => t.state === "deleted").length,
       plays: live.reduce((a, t) => a + t.plays, 0),
-      likes: live.reduce((a, t) => a + t.likes, 0),
-      comments: tracks.reduce((a, t) => a + t.comments, 0),
+      likes: totalLikes,
+      comments: live.reduce((a, t) => a + t.comments, 0),
       playsToday: 0,
-      creatorsToday: creators.filter((c) => dayKey(c.createdAt) === today).length,
-      tracksToday: tracks.filter((t) => dayKey(t.createdAt) === today).length
+      creatorsToday: userCreators.filter((c) => dayKey(c.createdAt) === today).length,
+      tracksToday: tracks.filter((t) => dayKey(t.createdAt) === today).length,
+      totalVisitors: 0 // Placeholder: actual value is injected by the API route
     },
     series: days,
     sources,
@@ -513,7 +599,11 @@ export async function recentActivity(limit = 12): Promise<{ kind: string; label:
   const people = new Map(s.profiles.map((p) => [String(p?.id ?? ""), p]));
   const out: { kind: string; label: string; at: number; href: string }[] = [];
 
-  for (const c of s.profiles.slice(0, 40)) {
+  const recentProfiles = [...s.profiles]
+    .sort((a, b) => ts(b?.created_at) - ts(a?.created_at))
+    .slice(0, 20);
+  
+  for (const c of recentProfiles) {
     out.push({
       kind: "signup",
       label: `${c?.name ?? "Someone"} joined as @${c?.handle ?? "unknown"}`,
@@ -521,25 +611,52 @@ export async function recentActivity(limit = 12): Promise<{ kind: string; label:
       href: `/profile/${c?.handle ?? ""}`
     });
   }
-  for (const t of s.tracks.slice(0, 40)) {
+
+  const recentTracks = [...s.tracks]
+    .sort((a, b) => ts(b?.created_at) - ts(a?.created_at))
+    .slice(0, 20);
+  
+  for (const t of recentTracks) {
     const owner = people.get(String(t?.user_id ?? ""));
     out.push({
       kind: "upload",
-      label: `${owner?.name ?? "Someone"} published “${t?.title ?? "Untitled"}”`,
+      label: `${owner?.name ?? "Someone"} published "${t?.title ?? "Untitled"}"`,
       at: ts(t?.created_at),
       href: `/track/${t?.legacy_id ?? t?.id ?? ""}`
     });
   }
-  for (const c of s.comments.slice(0, 40)) {
+
+  const recentComments = [...s.comments]
+    .sort((a, b) => ts(b?.created_at) - ts(a?.created_at))
+    .slice(0, 20);
+  
+  for (const c of recentComments) {
     const owner = people.get(String(c?.user_id ?? ""));
+    const track = s.tracks.find((t) => String(t?.id ?? "") === String(c?.track_id ?? ""));
+    const trackTitle = track?.title ?? "a track";
     out.push({
       kind: "comment",
-      label: `${owner?.name ?? "Someone"} left a comment`,
+      label: `${owner?.name ?? "Someone"} commented on "${trackTitle}"`,
       at: ts(c?.created_at),
       href: `/track/${c?.track_id ?? ""}#comments`
     });
   }
+
   return out.filter((x) => x.at > 0).sort((a, b) => b.at - a.at).slice(0, limit);
+}
+
+/* ---------------- platform pulse ---------------- */
+
+export type PulseMetric = "creators" | "tracks" | "visitors" | "plays" | "loves" | "comments" | "reports";
+const PULSE_METRICS = new Set<string>(["creators", "tracks", "visitors", "plays", "loves", "comments", "reports"]);
+export function isPulseMetric(v: string): v is PulseMetric { return PULSE_METRICS.has(v); }
+
+export async function metricDetail(metric: PulseMetric, from: Date, to: Date): Promise<any | null> {
+  return rpc("get_metric_detail", { p_metric: metric, p_from: from.toISOString(), p_to: to.toISOString() });
+}
+
+export async function pulseSummary(): Promise<any | null> {
+  return rpc("get_pulse_summary", {});
 }
 
 export { NULL as _NULL };
