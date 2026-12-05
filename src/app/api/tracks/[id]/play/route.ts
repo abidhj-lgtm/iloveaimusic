@@ -1,55 +1,67 @@
 import { NextRequest } from "next/server";
-import { resolveSession } from "@/server/session";
-import { SUPABASE_URL } from "@/server/env";
-import { fail, ok, readSessionToken, serverError, clientIp } from "@/server/http";
-import { rateLimit } from "@/server/ratelimit";
-import { getRepo } from "@/server/store";
+import { SUPABASE_URL, SUPABASE_KEY } from "@/server/env";
+import { ok, fail } from "@/server/http";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  if (!SUPABASE_URL) return fail("Needs Supabase mode.", 501, "mode");
   const { id } = await params;
+  
+  if (!SUPABASE_URL || !SUPABASE_KEY) {
+    return fail("Database not configured", 500);
+  }
 
   try {
-    const viewer = await resolveSession(readSessionToken(req));
-    // Server-side rate limit for plays
-    const ip = clientIp(req);
-    const identity = viewer ? viewer.id : `anon:${ip}`;
-    const limit = await rateLimit("play", identity);
-    if (!limit.ok) return ok({ success: true, throttled: true }); // Silent throttle
-    
-    const repo = getRepo();
-    const track = await repo.findTrackById(id);
-    if (!track || track.deleted_at || track.visibility !== "public") {
-      return fail("Track not found.", 404, "notfound");
-    }
-
-    // Call the RPC function to record play with deduplication
-    const res = await fetch(
-      `${process.env.SUPABASE_URL}/rest/v1/rpc/record_play`,
+    // First, fetch the current play count
+    const fetchRes = await fetch(
+      `${SUPABASE_URL}/rest/v1/tracks?id=eq.${encodeURIComponent(id)}&select=plays`,
       {
-        method: "POST",
         headers: {
-          apikey: process.env.SUPABASE_ANON_KEY!,
-          Authorization: `Bearer ${process.env.SUPABASE_ANON_KEY!}`,
-          "Content-Type": "application/json"
+          apikey: SUPABASE_KEY,
+          Authorization: `Bearer ${SUPABASE_KEY}`,
+          Accept: "application/json"
         },
-        body: JSON.stringify({
-          p_track_id: id,
-          p_user_id: viewer?.id || null
-        }),
         cache: "no-store"
       }
     );
 
-    if (!res.ok) {
-      // Fallback: just increment if RPC fails
-      await repo.incrementPlays(id, 1);
+    if (!fetchRes.ok) {
+      console.error("[Play API] Failed to fetch track:", await fetchRes.text());
+      return fail("Track not found", 404);
     }
 
-    return ok({ success: true });
+    const tracks = await fetchRes.json();
+    if (!tracks || tracks.length === 0) {
+      return fail("Track not found", 404);
+    }
+
+    const currentPlays = Number(tracks[0].plays ?? 0);
+    const newPlays = currentPlays + 1;
+
+    // Now update with the incremented value
+    const updateRes = await fetch(
+      `${SUPABASE_URL}/rest/v1/tracks?id=eq.${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        headers: {
+          apikey: SUPABASE_KEY,
+          Authorization: `Bearer ${SUPABASE_KEY}`,
+          "Content-Type": "application/json",
+          Prefer: "return=minimal"
+        },
+        body: JSON.stringify({ plays: newPlays }),
+        cache: "no-store"
+      }
+    );
+
+    if (!updateRes.ok) {
+      console.error("[Play API] Failed to update plays:", await updateRes.text());
+      return fail("Failed to record play", 500);
+    }
+
+    return ok({ success: true, plays: newPlays });
   } catch (err) {
-    return serverError(err, "Could not record play.");
+    console.error("[Play API] Error:", err);
+    return fail("Internal error", 500);
   }
 }

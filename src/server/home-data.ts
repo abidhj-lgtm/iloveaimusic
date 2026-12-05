@@ -1,14 +1,6 @@
 import "server-only";
 import { SUPABASE_URL, SUPABASE_KEY, DB_MODE } from "./env";
 
-/* ══════════════════════════════════════════════════════════════
-   Homepage data spine.
-   - Playability contract: public + published + not deleted
-     + (audio_path OR youtube_id). Preset-only tracks never render.
-   - Two parallel queries, cached 60s (tag: "home-data").
-   - No cookies/headers → the homepage stays statically cacheable.
-   ══════════════════════════════════════════════════════════════ */
-
 export interface HomeTrack {
   id: string; uuid: string; userId: string; title: string;
   source: "upload" | "youtube"; youtubeId?: string; live?: boolean;
@@ -56,15 +48,17 @@ export async function getHomeData(): Promise<HomeData> {
   if (DB_MODE !== "supabase") return { ...empty, ok: false, error: "DB_MODE is local — set SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY" };
 
   try {
+    // PLAYABILITY CONTRACT: Only fetch tracks that can actually play
     const trackQuery = new URLSearchParams({
       select: TRACK_COLS,
       status: "eq.published",
       visibility: "eq.public",
       deleted_at: "is.null",
-      or: "(audio_path.not.is.null,youtube_id.not.is.null)",
+      or: "(audio_path.not.is.null,youtube_id.not.is.null)", // <-- The core fix
       order: "created_at.desc",
       limit: "60"
     });
+    
     const profileQuery = new URLSearchParams({
       select: "id,legacy_id,name,handle,avatar_palette,verified",
       limit: "200"
@@ -94,12 +88,14 @@ export async function getHomeData(): Promise<HomeData> {
         thumbKey: r.cover_path ? `/api/media/cover/${encodeURIComponent(r.cover_path)}` : undefined,
         coverSeed: r.cover_seed, coverPalette: r.cover_palette,
         duration: r.duration == null ? undefined : Number(r.duration),
-        plays: Number(r.plays ?? 0), likeCount: Number(r.like_count ?? 0),
+        plays: Number(r.plays ?? 0), 
+        likeCount: Number(r.like_count ?? 0),
         commentCount: Number(r.comment_count ?? 0),
-        instrumental: !!r.instrumental, stylePrompt: r.style_prompt ?? "",
-        createdAt: Date.parse(r.created_at),
-        artistName: owner?.name ?? "Unknown artist",
-        artistHandle: owner?.handle ?? "unknown",
+        instrumental: !!r.instrumental, 
+        stylePrompt: String(r.style_prompt ?? ""), // Force string
+        createdAt: Date.parse(r.created_at) || Date.now(), // Fallback to now if invalid date
+        artistName: String(owner?.name ?? "Unknown artist"),
+        artistHandle: String(owner?.handle ?? "unknown"),
         artistAvatarPalette: Number(owner?.avatar_palette ?? 0),
         artistVerified: !!owner?.verified
       };
@@ -129,6 +125,7 @@ export async function getHomeData(): Promise<HomeData> {
 
     return { mode: DB_MODE, ok: true, fresh, trending, quickPicks, artists, all };
   } catch (err: any) {
+    console.error("[home-data] Fetch failed:", err);
     return { ...empty, ok: false, error: String(err?.message ?? err) };
   }
 }

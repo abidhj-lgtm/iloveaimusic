@@ -13,6 +13,7 @@ import { PWAInstallBanner } from "@/components/pwa-install-banner";
 import { SITE, absoluteUrl, ogImageUrl, websiteJsonLd, organizationJsonLd, jsonLdScript } from "@/lib/seo";
 import { CATALOG_TRACKS, CATALOG_ARTISTS } from "@/lib/catalog";
 import PlayerShell from "@/components/player/player-shell";
+import { MobileBottomNav } from "@/components/layout/mobile-bottom-nav";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
@@ -59,12 +60,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script type="application/ld+json" dangerouslySetInnerHTML={jsonLdScript(websiteJsonLd())} />
         <script type="application/ld+json" dangerouslySetInnerHTML={jsonLdScript(organizationJsonLd())} />
       </head>
-      <body>
+      <body style={{ margin: 0, padding: 0, background: "#06040d", color: "#fff" }}>
         <ErrorReporter />
         <Providers>
           <PlayerShell>{children}</PlayerShell>
           <OfflineIndicator />
           <PWAInstallBanner />
+          <MobileBottomNav />
         </Providers>
         <noscript>
           <div className="seo-noscript">

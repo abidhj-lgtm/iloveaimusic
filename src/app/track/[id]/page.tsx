@@ -18,6 +18,7 @@ import { recordTrackView } from "@/server/analytics";
 import { headers as nextHeaders, cookies } from "next/headers";
 import type { Track, User } from "@/lib/types";
 import { SimilarTracks } from "@/components/similar-tracks";
+import { TrackAutoPlay } from "@/components/track-autoplay";
 
 async function getFinishRate(trackId: string): Promise<{ finish_pct: number | null; plays: number; r100: number } | null> {
   try {
@@ -106,8 +107,15 @@ function LyricBlocks({ lyrics }: { lyrics: string }) {
   );
 }
 
-export default async function TrackPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function TrackPage({ 
+  params, 
+  searchParams 
+}: { 
+  params: Promise<{ id: string }>,
+  searchParams: Promise<{ autoplay?: string }> 
+}) {
   const { id } = await params;
+  const { autoplay } = await searchParams;
   const data = await load(id);
   if (!data) return <TrackClientOnly trackId={id} />;
 
@@ -153,6 +161,9 @@ export default async function TrackPage({ params }: { params: Promise<{ id: stri
 
   return (
     <div className="detail-page">
+      {/* Auto-play trigger when coming from homepage play button */}
+      {autoplay === "true" && <TrackAutoPlay track={track} artist={artist} />}
+      
       <script type="application/ld+json" dangerouslySetInnerHTML={jsonLdScript(musicRecordingJsonLd(track, artist))} />
       <script type="application/ld+json" dangerouslySetInnerHTML={jsonLdScript(breadcrumbJsonLd(crumbs))} />
 

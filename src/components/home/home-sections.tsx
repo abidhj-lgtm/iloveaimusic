@@ -1,121 +1,277 @@
 "use client";
 
+import { Suspense, useEffect, useRef, useState, useMemo } from "react";
+import Link from "next/link";
+import { useSearchParams, usePathname } from "next/navigation";
+import { Play, ArrowDownAZ, Flame, Heart } from "lucide-react";
+import { HomeHeader } from "./home-header";
 import { FreshDropsRail } from "./fresh-drops-rail";
+import { toPlayerTrack } from "@/components/player/track-registry";
+import { trackMatchesMood } from "@/lib/mood-aliases";
 import type { HomeData, HomeTrack } from "@/server/home-data";
 
-interface HomeSectionsProps {
-  data: HomeData;
+const PAGE_SIZE = 20;
+type SortKey = "new" | "trending" | "liked";
+
+function sortTracks(tracks: HomeTrack[], sort: SortKey): HomeTrack[] {
+  const copy = [...tracks];
+  switch (sort) {
+    case "trending": return copy.sort((a, b) => (b.plays || 0) - (a.plays || 0));
+    case "liked": return copy.sort((a, b) => (b.likeCount || 0) - (a.likeCount || 0));
+    case "new": default: return copy.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }
 }
 
-export function HomeSections({ data }: HomeSectionsProps) {
-  const { fresh, trending, quickPicks, artists, all } = data;
+function FilteredSections({ data }: { data: HomeData }) {
+  const searchParams = useSearchParams();
+  const pathname = usePathname();
+  const currentMood = searchParams.get("mood") || "all";
+  const currentSort = (searchParams.get("sort") || "new") as SortKey;
 
-  // If completely empty (e.g., right after you wiped the DB)
-  if (all.length === 0) {
+  const filteredByMood = useMemo(
+    () => currentMood === "all" ? data.all : data.all.filter((t) => trackMatchesMood(t.stylePrompt, currentMood)),
+    [data.all, currentMood]
+  );
+
+  const sorted = useMemo(() => sortTracks(filteredByMood, currentSort), [filteredByMood, currentSort]);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { setVisibleCount(PAGE_SIZE); }, [currentMood, currentSort]);
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return;
+    const observer = new IntersectionObserver(
+      (entries) => { if (entries[0].isIntersecting) setVisibleCount((c) => Math.min(c + PAGE_SIZE, sorted.length)); },
+      { rootMargin: "200px" }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [sorted.length]);
+
+  const visibleTracks = sorted.slice(0, visibleCount);
+  const hasMore = visibleCount < sorted.length;
+  const isFiltered = currentMood !== "all";
+
+  // Matches your original .wrap CSS to prevent infinite stretching
+  const containerStyle = { 
+    maxWidth: "1240px", 
+    margin: "0", 
+    padding: "8px 24px 120px", 
+    display: "flex", 
+    flexDirection: "column", 
+    gap: "44px",
+    color: "#f3eeff"
+  };
+
+  if (data.all.length === 0) {
     return (
-      <div className="empty-state" style={{ padding: "80px 24px", textAlign: "center" }}>
-        <h2 style={{ fontSize: "24px", fontWeight: 700, marginBottom: "12px" }}>The studio is quiet.</h2>
-        <p style={{ color: "var(--muted)", marginBottom: "24px" }}>Be the first to upload a track and bring the feed to life.</p>
-        <a href="/create" className="btn-primary">Create Track</a>
+      <div style={{ ...containerStyle, padding: "80px 24px", textAlign: "center" }}>
+        <h2 style={{ fontSize: "24px", fontWeight: 700, marginBottom: "12px", color: "#fff" }}>The studio is quiet.</h2>
+        <p style={{ color: "#a1a1aa", marginBottom: "24px" }}>Be the first to upload a track and bring the feed to life.</p>
+        <Link href="/create" style={{ background: "linear-gradient(135deg, #8b5cf6, #ec4899)", color: "#fff", padding: "10px 20px", borderRadius: "8px", textDecoration: "none", fontWeight: 600, display: "inline-block" }}>Create Track</Link>
       </div>
     );
   }
 
-  return (
-    <div className="home-feed" style={{ display: "flex", flexDirection: "column", gap: "48px", padding: "24px 0" }}>
-      
-      {/* 1. Quick Picks (Dense, instant-play rows) */}
-      {quickPicks.length > 0 && (
-        <section>
-          <h2 className="section-title" style={{ fontSize: "22px", fontWeight: 700, marginBottom: "16px" }}>⚡ Quick Picks</h2>
-          <div className="quick-picks-list">
-            {quickPicks.map((track) => (
-              <QuickPickRow key={track.id} track={track} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* 2. Fresh Drops (Your existing horizontal rail, now fed real data) */}
-      {fresh.length > 0 && <FreshDropsRail tracks={fresh} />}
-
-      {/* 3. Trending */}
-      {trending.length > 0 && (
-        <section>
-          <h2 className="section-title" style={{ fontSize: "22px", fontWeight: 700, marginBottom: "16px" }}>🔥 Trending</h2>
-          <FreshDropsRail tracks={trending} />
-        </section>
-      )}
-
-      {/* 4. All Tracks Feed */}
-      <section>
-        <h2 className="section-title" style={{ fontSize: "22px", fontWeight: 700, marginBottom: "16px" }}>All Tracks</h2>
-        <div className="track-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "24px" }}>
-          {all.map((track) => (
-            <div key={track.id} className="track-card">
-              <a href={`/track/${track.id}`} style={{ textDecoration: "none", color: "inherit" }}>
-                <div 
-                  className="cover" 
-                  style={{ 
-                    aspectRatio: "1/1", 
-                    background: `linear-gradient(135deg, hsl(${track.coverPalette * 36}, 70%, 20%), hsl(${track.coverPalette * 36 + 40}, 70%, 40%))`, 
-                    borderRadius: "8px", 
-                    marginBottom: "8px" 
-                  }} 
-                />
-                <div className="title" style={{ fontWeight: 600, fontSize: "14px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {track.title}
-                </div>
-                <div className="artist" style={{ fontSize: "12px", color: "var(--muted)" }}>
-                  {track.artistName}
-                </div>
-              </a>
-            </div>
-          ))}
+  if (isFiltered) {
+    return (
+      <section style={containerStyle}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "24px" }}>
+          <h2 style={{ fontSize: "20px", fontWeight: 800, color: "#f3eeff", margin: 0, letterSpacing: "-.02em" }}>Results for "{currentMood}" ({filteredByMood.length})</h2>
+          <SortControl currentSort={currentSort} pathname={pathname} searchParams={searchParams} />
         </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "24px" }}>
+          {visibleTracks.map((track) => <TrackCard key={track.id} track={track} />)}
+        </div>
+        {hasMore && <div ref={sentinelRef} style={{ height: "40px" }} aria-hidden />}
       </section>
+    );
+  }
 
+  return (
+    <div style={containerStyle}>
+      <HomeHeader />
+      
+      {data.quickPicks.length > 0 && (
+        <section className="section">
+          <h2 style={{ fontSize: "20px", fontWeight: 800, marginBottom: "16px", color: "#f3eeff", letterSpacing: "-.02em" }}>⚡ Quick Picks</h2>
+          <div>{data.quickPicks.map((track, i) => <QuickPickRow key={track.id} track={track} index={i} />)}</div>
+        </section>
+      )}
+      
+      {data.fresh.length > 0 && <FreshDropsRail tracks={data.fresh} title="🆕 Fresh Drops" />}
+      {data.trending.length > 0 && <FreshDropsRail tracks={data.trending} title="🔥 Trending" />}
+      
+      <section className="section">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+          <h2 style={{ fontSize: "20px", fontWeight: 800, color: "#f3eeff", margin: 0, letterSpacing: "-.02em" }}>All Tracks</h2>
+          <SortControl currentSort={currentSort} pathname={pathname} searchParams={searchParams} />
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "24px" }}>
+          {visibleTracks.map((track) => <TrackCard key={track.id} track={track} />)}
+        </div>
+        {hasMore && <div ref={sentinelRef} style={{ height: "40px" }} aria-hidden />}
+      </section>
     </div>
   );
 }
 
-// Simple inline component for Quick Picks
-function QuickPickRow({ track }: { track: HomeTrack }) {
+function SortControl({ currentSort, pathname, searchParams }: { currentSort: SortKey; pathname: string; searchParams: URLSearchParams }) {
+  const options: { key: SortKey; label: string; icon: React.ElementType }[] = [
+    { key: "new", label: "New", icon: ArrowDownAZ },
+    { key: "trending", label: "Trending", icon: Flame },
+    { key: "liked", label: "Most liked", icon: Heart },
+  ];
+
   return (
-    <a 
-      href={`/track/${track.id}`} 
-      className="quick-pick-row" 
-      style={{ 
-        display: "flex", 
-        alignItems: "center", 
-        gap: "12px", 
-        padding: "8px 0", 
-        borderBottom: "1px solid rgba(255,255,255,0.05)", 
-        textDecoration: "none", 
-        color: "inherit" 
-      }}
-    >
-      <div 
-        className="cover" 
-        style={{ 
-          width: "48px", 
-          height: "48px", 
-          borderRadius: "4px", 
-          background: `linear-gradient(135deg, hsl(${track.coverPalette * 36}, 70%, 20%), hsl(${track.coverPalette * 36 + 40}, 70%, 40%))`, 
-          flexShrink: 0 
-        }} 
-      />
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontWeight: 500, fontSize: "14px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-          {track.title}
+    <div style={{ display: "flex", gap: "4px", background: "rgba(255,255,255,0.04)", borderRadius: "999px", padding: "4px" }}>
+      {options.map((opt) => {
+        const isActive = currentSort === opt.key;
+        const Icon = opt.icon;
+        const params = new URLSearchParams(searchParams.toString());
+        params.set("sort", opt.key);
+        return (
+          <Link key={opt.key} href={`${pathname}?${params.toString()}`} scroll={false}
+            style={{
+              display: "flex", alignItems: "center", gap: "6px", padding: "6px 12px", borderRadius: "999px",
+              fontSize: "12px", fontWeight: 600, textDecoration: "none",
+              background: isActive ? "rgba(255,255,255,0.1)" : "transparent",
+              color: isActive ? "#fff" : "#a1a1aa", transition: "background 150ms, color 150ms"
+            }}>
+            <Icon size={13} /> {opt.label}
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+function TrackCard({ track }: { track: HomeTrack }) {
+  // STRICT NULL CHECKS: Prevents NaN CSS crashes
+  const palette = Number(track.coverPalette ?? 0);
+  const coverBg = `linear-gradient(135deg, hsl(${palette * 36}, 70%, 20%), hsl(${palette * 36 + 40}, 70%, 40%))`;
+  const coverUrl = track.thumbKey ? track.thumbKey : (track.youtubeId ? `https://img.youtube.com/vi/${track.youtubeId}/maxresdefault.jpg` : null);
+  const fallbackCoverUrl = track.youtubeId ? `https://img.youtube.com/vi/${track.youtubeId}/hqdefault.jpg` : null;
+  const durationSec = Number(track.duration ?? 0);
+  const durationStr = durationSec > 0 ? `${Math.floor(durationSec / 60)}:${String(Math.floor(durationSec % 60)).padStart(2, "0")}` : "--:--";
+
+  const handlePlay = (e: React.MouseEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    const playerTrack = toPlayerTrack(track, { name: track.artistName || "Unknown", handle: track.artistHandle || "unknown" });
+    console.log("Playing from grid:", playerTrack.title);
+  };
+
+  return (
+    <div style={{ position: "relative" }}>
+      <Link href={`/track/${track.id}`} style={{ textDecoration: "none", color: "inherit", display: "block" }}>
+        <div style={{ position: "relative", aspectRatio: "1/1", borderRadius: "8px", overflow: "hidden", background: coverBg, transition: "transform 150ms ease-out" }}>
+          {coverUrl && (
+            <img src={coverUrl} alt={track.title || "Track"} loading="lazy"
+              onError={(e: any) => { if (fallbackCoverUrl && e.currentTarget.src !== fallbackCoverUrl) e.currentTarget.src = fallbackCoverUrl; }}
+              style={{ width: "100%", height: "100%", objectFit: "cover", position: "absolute", top: 0, left: 0 }} />
+          )}
+          {/* PLAY BUTTON (Lower-left, standard proportion) */}
+          <button
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              window.location.href = `/track/${track.id}?autoplay=true`;
+            }}
+            style={{
+              position: "absolute",
+              bottom: "10px",
+              left: "10px",
+              width: "40px",
+              height: "40px",
+              borderRadius: "999px",
+              background: "rgba(0, 0, 0, 0.7)",
+              backdropFilter: "blur(8px)",
+              border: "1.5px solid rgba(255, 255, 255, 0.25)",
+              color: "#fff",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              transition: "transform 150ms ease-out, background 150ms ease-out",
+              boxShadow: "0 6px 12px rgba(0, 0, 0, 0.4)"
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.transform = "scale(1.08)";
+              e.currentTarget.style.background = "linear-gradient(135deg, #8b5cf6, #ec4899)";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = "scale(1)";
+              e.currentTarget.style.background = "rgba(0, 0, 0, 0.7)";
+            }}
+            aria-label={`Play ${track.title}`}>
+            <Play size={18} fill="#fff" />
+          </button>
         </div>
-        <div style={{ fontSize: "12px", color: "var(--muted)" }}>
-          {track.artistName}
-        </div>
+      </Link>
+      <div style={{ marginTop: "12px" }}>
+        <Link href={`/track/${track.id}`} style={{ textDecoration: "none", color: "inherit" }}>
+          <div style={{ fontWeight: 750, fontSize: "13.5px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: "#f3eeff" }}>{track.title || "Untitled"}</div>
+        </Link>
+        <Link href={`/profile/${track.artistHandle || "unknown"}`} style={{ textDecoration: "none", color: "inherit" }}>
+          <div style={{ fontSize: "11.5px", fontWeight: 600, color: "#a99ec9", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: "4px" }}>{track.artistName || "Unknown artist"}</div>
+        </Link>
       </div>
-      <div style={{ fontSize: "12px", color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
-        {track.duration ? `${Math.floor(track.duration / 60)}:${String(Math.floor(track.duration % 60)).padStart(2, "0")}` : "--:--"}
+    </div>
+  );
+}
+
+function QuickPickRow({ track, index }: { track: HomeTrack; index: number }) {
+  const palette = Number(track.coverPalette ?? 0);
+  const coverBg = `linear-gradient(135deg, hsl(${palette * 36}, 70%, 20%), hsl(${palette * 36 + 40}, 70%, 40%))`;
+  const coverUrl = track.thumbKey ? track.thumbKey : (track.youtubeId ? `https://img.youtube.com/vi/${track.youtubeId}/maxresdefault.jpg` : null);
+  const fallbackCoverUrl = track.youtubeId ? `https://img.youtube.com/vi/${track.youtubeId}/hqdefault.jpg` : null;
+  const durationSec = Number(track.duration ?? 0);
+  const durationStr = durationSec > 0 ? `${Math.floor(durationSec / 60)}:${String(Math.floor(durationSec % 60)).padStart(2, "0")}` : "--:--";
+
+  const handlePlay = (e: React.MouseEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    const playerTrack = toPlayerTrack(track, { name: track.artistName || "Unknown", handle: track.artistHandle || "unknown" });
+    console.log("Playing from quick picks:", playerTrack.title);
+  };
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "8px 10px", borderRadius: "12px", transition: "background .15s ease, border-color .15s ease", border: "1px solid transparent", cursor: "pointer" }}
+      onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,.04)"; e.currentTarget.style.borderColor = "rgba(255,255,255,.07)"; }}
+      onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "transparent"; }}>
+      <div style={{ position: "relative", width: "44px", height: "44px", borderRadius: "9px", background: coverBg, flexShrink: 0, overflow: "hidden" }}>
+        {coverUrl && (
+          <img src={coverUrl} alt={track.title || "Track"} loading="lazy"
+            onError={(e: any) => { if (fallbackCoverUrl && e.currentTarget.src !== fallbackCoverUrl) e.currentTarget.src = fallbackCoverUrl; }}
+            style={{ width: "100%", height: "100%", objectFit: "cover", position: "absolute", top: 0, left: 0 }} />
+        )}
+        <button onClick={handlePlay}
+          style={{
+            width: "32px", height: "32px", borderRadius: "999px", background: "linear-gradient(135deg, #8b5cf6, #ec4899)",
+            border: "none", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
+            cursor: "pointer", opacity: 0, transition: "opacity 150ms ease-out"
+          }}
+          onMouseEnter={(e) => { e.currentTarget.style.opacity = "1"; }}
+          onMouseLeave={(e) => { e.currentTarget.style.opacity = "0"; }}>
+          <Play size={16} fill="#fff" />
+        </button>
       </div>
-    </a>
+      <Link href={`/track/${track.id}`} style={{ flex: 1, minWidth: 0, textDecoration: "none", color: "inherit" }}>
+        <div style={{ fontWeight: 750, fontSize: "13.5px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: "#f3eeff" }}>{track.title || "Untitled"}</div>
+        <div style={{ fontSize: "11.5px", fontWeight: 600, color: "#7a6f9c", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{track.artistName || "Unknown artist"}</div>
+      </Link>
+      <div style={{ fontSize: "11px", color: "#7a6f9c", fontVariantNumeric: "tabular-nums", flexShrink: 0, fontWeight: 800 }}>
+        {durationStr}
+      </div>
+    </div>
+  );
+}
+
+export function HomeSections({ data }: { data: HomeData }) {
+  return (
+    <Suspense fallback={<div style={{ padding: "40px", textAlign: "center", color: "#a1a1aa" }}>Loading sections...</div>}>
+      <FilteredSections data={data} />
+    </Suspense>
   );
 }

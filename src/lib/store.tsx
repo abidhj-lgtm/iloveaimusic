@@ -294,12 +294,43 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const refreshNotifications = useCallback(async () => {
     const currentUser = state?.users.find((u) => u.id === state.sessionUserId) ?? null;
-    if (!currentUser || meta.mode !== "supabase") { setNotificationCount(0); return; }
+    
+    // Strictly bail out if not logged in or not in supabase mode
+    if (!currentUser || meta.mode !== "supabase") { 
+      setNotificationCount(0); 
+      return; 
+    }
+    
+    // Only poll if the tab is visible to save resources and prevent background errors
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+      return;
+    }
+
     try {
       const res = await api("/api/notifications/unread-count");
       if (res.ok) setNotificationCount(res.unread ?? 0);
-    } catch { /* ignore */ }
+    } catch { 
+      // Silently ignore network errors for notifications
+    }
   }, [state, meta.mode]);
+
+  useEffect(() => {
+    void refreshNotifications();
+    
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void refreshNotifications();
+      }
+    };
+    
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    const iv = setInterval(refreshNotifications, 30000);
+    
+    return () => {
+      clearInterval(iv);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [refreshNotifications]);
 
   const push = useCallback((t: Omit<ToastItem, "id">) => {
     const id = uid();
@@ -337,20 +368,28 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const refreshAuth = useCallback(async () => {
     const res = await api("/api/auth/bootstrap");
     if (!res.ok) return;
+    
     setMeta({ mode: res.mode, mail: res.mailMode, google: res.googleEnabled });
-    const bundles = await fetchAllTracks();
+    
     mutate((st) => {
-      const next: State = {
+      const viewerId = res.user?.id ?? null;
+      
+      // Hydrate likes/saves/follows directly from bootstrap WITHOUT refetching tracks!
+      const newLikes = viewerId ? (res.liked ?? []).map((trackId: string) => ({ userId: viewerId, trackId, createdAt: Date.now() })) : [];
+      const newSaves = viewerId ? (res.saved ?? []).map((trackId: string) => ({ userId: viewerId, trackId, createdAt: Date.now() })) : [];
+      const newFollows = viewerId ? (res.following ?? []).map((targetId: string) => ({ followerId: viewerId, targetId })) : [];
+
+      return {
         ...st,
         users: mergeUsers(((res.profiles ?? []) as ServerUser[]).map(toUser)),
-        sessionUserId: res.user?.id ?? null,
-        mail: (res.devInbox ?? []) as DevMail[]
+        sessionUserId: viewerId,
+        mail: (res.devInbox ?? []) as DevMail[],
+        likes: newLikes,
+        saves: newSaves,
+        follows: newFollows
       };
-      return bundles.length
-        ? applyBundles(next, bundles, { liked: res.liked ?? [], saved: res.saved ?? [], following: res.following ?? [] }, res.user?.id ?? null)
-        : next;
     });
-  }, [fetchAllTracks, mutate]);
+  }, [mutate]);
 
   useEffect(() => {
     let alive = true;
