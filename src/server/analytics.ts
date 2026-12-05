@@ -17,7 +17,7 @@ function headers(extra: Record<string, string> = {}): Record<string, string> {
 }
 
 /** Call a PostgreSQL RPC function via Supabase REST. */
-async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T | null> {
+export async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T | null> {
   try {
     const res = await fetch(`${rest()}/rpc/${fn}`, {
       method: "POST",
@@ -111,7 +111,7 @@ async function getProfileRole(profileId: string): Promise<string | null> {
   try {
     const res = await fetch(
       `${rest()}/profiles?id=eq.${profileId}&select=role&limit=1`,
-      { headers: H(), cache: "no-store" }
+      { headers: headers(), cache: "no-store" }
     );
     if (!res.ok) return null;
     const rows = await res.json();
@@ -156,11 +156,11 @@ export async function recordTrackView(
     await rpc("record_track_view", {
       p_track_id: trackId,
       p_viewer_id: vid,
-      p_visitor_hash: info.hash,
-      p_referrer: info.referrer,
       p_country: info.country,
-      p_is_new: info.isNew,
-      p_play_context: context
+      p_ip: info.ip,
+      p_ua: info.ua,
+      p_referer: info.referer,
+      p_landing_path: info.landingPath
     });
   } catch (err) {
     // Silent fail — never block the user's action
@@ -197,10 +197,11 @@ export async function recordProfileView(
     await rpc("record_profile_view", {
       p_profile_id: profileId,
       p_viewer_id: vid,
-      p_visitor_hash: info.hash,
-      p_referrer: info.referrer,
       p_country: info.country,
-      p_is_new: info.isNew
+      p_ip: info.ip,
+      p_ua: info.ua,
+      p_referer: info.referer,
+      p_landing_path: info.landingPath
     });
   } catch (err) {
     // Silent fail — never block the user's action

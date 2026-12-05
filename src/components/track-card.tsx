@@ -7,6 +7,7 @@ import {
   Heart, MessageCircle, Share2, Bookmark, Play, Pause, MoreHorizontal, Pencil, Trash2,
   Link2, Youtube, Upload, Wand2, Loader2, Send, X, Music2, Disc3, Headphones, Flag, Smile
 } from "lucide-react";
+import { ShareDialog } from "@/components/share-dialog";
 import type { Track } from "@/lib/types";
 import { useStore, useToast } from "@/lib/store";
 import { usePlayer } from "@/lib/player";
@@ -17,6 +18,7 @@ import { timeAgo, formatCount, formatDuration, copyText, blip } from "@/lib/util
 import { Avatar, SmartImg, Menu, Eq, ConfirmDialog, EmptyState, ErrorBoundary } from "./ui";
 import { ReportDialog } from "./report-dialog";
 import { AddToPlaylistButton } from "./playlist-ui";
+
 
 export function useTrackThumb(t: Track): { src: string; fallback: string } {
   const media = useMediaUrl(t.thumbKey);
@@ -543,6 +545,7 @@ function TrackCardInner({ track, queue, index = 0, highlight = false }: { track:
   const [drawer, setDrawer] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const liked = isLiked(track.id);
@@ -562,7 +565,7 @@ function TrackCardInner({ track, queue, index = 0, highlight = false }: { track:
     if (clickTimer.current) return;
     clickTimer.current = setTimeout(() => {
       clickTimer.current = null;
-      isThis ? player.toggle() : player.playTrack(track, queue);
+      isThis ? player.toggle() : player.playQueue([track] as any, 0);
     }, 230);
   };
   const onMediaDouble = () => {
@@ -570,9 +573,18 @@ function TrackCardInner({ track, queue, index = 0, highlight = false }: { track:
     doLike(true);
   };
 
-  const share = async () => {
-    const ok = await copyText(`${window.location.origin}/track/${track.id}`);
-    toast.push({ kind: ok ? "ok" : "err", msg: ok ? "Link copied — spread the sound." : "Couldn't copy the link." });
+  const doLike = (isDouble: boolean) => {
+    if (!gate("like music")) return;
+    toggleLike(track.id);
+    if (isDouble) {
+      setBurst(true);
+      blip();
+      setTimeout(() => setBurst(false), 800);
+    }
+  };
+
+  const share = () => {
+    setShareOpen(true);
   };
 
   const onDelete = () => {
@@ -663,6 +675,7 @@ function TrackCardInner({ track, queue, index = 0, highlight = false }: { track:
       <ConfirmDialog open={confirmDel} onClose={() => setConfirmDel(false)} onConfirm={onDelete}
         title="Delete this track?"
         body={<p>“<strong>{track.title}</strong>” will be removed from the feed along with its comments and likes. You can undo for a few seconds.</p>} />
+      {shareOpen && <ShareDialog track={track} onClose={() => setShareOpen(false)} />}
     </>
   );
 }

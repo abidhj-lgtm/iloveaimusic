@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, Wand2, BookOpen, Music2, Clock, Disc3, Headphones } from "lucide-react";
+import { ArrowLeft, Wand2, BookOpen, Music2, Clock, Disc3, Headphones, Activity } from "lucide-react";
 import { CATALOG_TRACKS, absoluteDate, trackTags, isoDuration } from "@/lib/catalog";
 import { SITE, pageMetadata, trackDescription, ogImageUrl, musicRecordingJsonLd, breadcrumbJsonLd, jsonLdScript } from "@/lib/seo";
 import { avatarUrl, coverUrl } from "@/lib/covers";
@@ -9,7 +9,9 @@ import { formatDuration, formatCount } from "@/lib/utils";
 import { TrackActions, TrackCoverIsland, TrackEmbed, TrackComments, TrackRelated, TrackPromptCopy, TrackClientOnly } from "@/components/track-island";
 import { TrackTrust } from "@/components/track-trust";
 import { PlayButton } from "@/components/play-button";
+import { toPlayerTrack } from "@/components/player/track-registry";
 import { getTrackBundle } from "@/server/content-service";
+import { SUPABASE_URL, SUPABASE_KEY } from "@/server/env";
 import { getRights } from "@/server/trust/service";
 import { getRepo } from "@/server/store";
 import { recordTrackView } from "@/server/analytics";
@@ -17,6 +19,32 @@ import { headers as nextHeaders, cookies } from "next/headers";
 import type { Track, User } from "@/lib/types";
 import { SimilarTracks } from "@/components/similar-tracks";
 
+async function getFinishRate(trackId: string): Promise<{ finish_pct: number | null; plays: number; r100: number } | null> {
+  try {
+    const base = SUPABASE_URL.replace(/\/+$/, "");
+    const res = await fetch(`${base}/rest/v1/rpc/get_track_finish_rate`, {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${SUPABASE_KEY}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ p_track_id: trackId }),
+      cache: "no-store",
+      next: { revalidate: 300 }
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || typeof data !== "object") return null;
+    return {
+      finish_pct: data.finish_pct == null ? null : Number(data.finish_pct),
+      plays: Number(data.plays ?? 0),
+      r100: Number(data.r100 ?? 0)
+    };
+  } catch {
+    return null;
+  }
+}
 
 export const dynamicParams = true;
 export const revalidate = 30; // ISR: Cache for 30s, then stale-while-revalidate
@@ -97,6 +125,7 @@ export default async function TrackPage({ params }: { params: Promise<{ id: stri
   const rights = await getRights(track.id).catch(() => null);
   const tags = trackTags(track);
   const cover = track.source === "youtube" && track.youtubeId ? ytThumb(track.youtubeId) : coverUrl(track.coverSeed, track.coverPalette);
+  const finishRate = await getFinishRate(track.id);
 
   let related: Track[] = [];
   try {
@@ -168,6 +197,9 @@ export default async function TrackPage({ params }: { params: Promise<{ id: stri
             <div><dt>Source</dt><dd>{track.source === "youtube" ? "YouTube embed" : track.preset ? "Browser-synthesized audio" : "Direct upload"}</dd></div>
             {isoDuration(track.duration) && <div><dt>Duration</dt><dd>{formatDuration(track.duration)}</dd></div>}
             <div><dt>Plays</dt><dd>{formatCount(track.plays)}</dd></div>
+            {finishRate && finishRate.plays >= 10 && finishRate.finish_pct !== null && (
+              <div><dt>Finish Rate</dt><dd><span className="finish-badge" title={`${finishRate.r100} of ${finishRate.plays} listeners finished this track`}><Activity size={12} /> {finishRate.finish_pct.toFixed(0)}% finish</span></dd></div>
+            )}
             <div><dt>Likes</dt><dd>{formatCount(likeCount)}</dd></div>
             <div><dt>Lyrics</dt><dd>{track.instrumental ? "Instrumental" : "Full lyrics published"}</dd></div>
           </dl>
@@ -209,7 +241,13 @@ export default async function TrackPage({ params }: { params: Promise<{ id: stri
           <ul className="seo-tracklist">
             {related.map((t) => (
               <li key={t.id}>
-                <PlayButton trackId={t.id} queue={[track.id, ...related.map((x) => x.id)]} size="sm" />
+                <PlayButton
+  trackId={t.id}
+  size="sm"
+  title={t.title}
+  meta={toPlayerTrack(t, artist)}
+  tracks={[track, ...related].map((x) => toPlayerTrack(x, artist))}
+/>
                 <div>
                   <Link href={`/track/${t.id}`} className="seo-tracklist-title">{t.title}</Link>
                   <p>{t.stylePrompt}</p>

@@ -12,6 +12,7 @@ import { OfflineIndicator } from "@/components/offline-indicator";
 import { PWAInstallBanner } from "@/components/pwa-install-banner";
 import { SITE, absoluteUrl, ogImageUrl, websiteJsonLd, organizationJsonLd, jsonLdScript } from "@/lib/seo";
 import { CATALOG_TRACKS, CATALOG_ARTISTS } from "@/lib/catalog";
+import PlayerShell from "@/components/player/player-shell";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
@@ -61,7 +62,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <ErrorReporter />
         <Providers>
-          {children}
+          <PlayerShell>{children}</PlayerShell>
           <OfflineIndicator />
           <PWAInstallBanner />
         </Providers>

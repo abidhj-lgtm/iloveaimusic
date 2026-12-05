@@ -16,6 +16,7 @@ import { uid, audioDuration, resizeImage, formatDuration } from "@/lib/utils";
 import { Field, Spinner } from "@/components/ui";
 import { SourceBadge, PromptChip, LyricsView } from "@/components/track-card";
 import type { PresetName, Source, Track, TrackInput } from "@/lib/types";
+import CreatePrefill from "@/components/create-prefill";
 
 const DRAFT_KEY = "ilistenai:draft";
 const TAGS = ["lo-fi", "synthwave", "ambient", "dream pop", "female vocals", "male vocals", "92 BPM", "A minor", "orchestral", "8-bit", "dark", "hopeful", "tape saturation", "no drums"];
@@ -241,6 +242,7 @@ function CreateInner() {
 
   return (
     <div className="create-page">
+      <CreatePrefill />
       <div className="page-head">
         <div>
           <h1 className="page-title">{editId ? "Edit track" : "Post music"}</h1>

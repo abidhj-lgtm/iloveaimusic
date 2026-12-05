@@ -1,0 +1,24 @@
+{
+  "name": "I Love AI Music",
+  "short_name": "ILoveAIMusic",
+  "description": "A home for AI-made music: the track, the story, the prompt, the lyrics.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#06040d",
+  "theme_color": "#06040d",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+      },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

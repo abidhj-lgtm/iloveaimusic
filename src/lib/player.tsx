@@ -1,369 +1,579 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from "react";
-import Link from "next/link";
-import { Play, Pause, SkipBack, SkipForward, Repeat, Volume2, VolumeX, Loader2, ArrowUpRight } from "lucide-react";
-import type { Track } from "./types";
-import { useStore, useToast } from "./store";
-import { useMediaUrl, getMediaUrl } from "./idb";
-import { ensureTrackAudio } from "./audioGen";
-import { loadYouTubeApi, ytThumb, ytWatch } from "./youtube";
-import { coverUrl } from "./covers";
-import { formatDuration, clamp } from "./utils";
+/* ══════════════════════════════════════════════════════════════
+   I LOVE AI MUSIC · GLOBAL PLAYER STORE
+   One player, three sources, survives navigation.
+   · upload         → owned <audio> element
+   · youtube/synth  → dock attaches an engine, engine reports back
+   ══════════════════════════════════════════════════════════════ */
+
+import React, {
+  createContext, useCallback, useContext, useEffect, useMemo, useRef, useState
+} from "react";
+import { coverUrl } from "@/lib/covers";
+import { trackPlay } from "@/lib/analytics-client";
+import {
+  startFinishTracking,
+  stopFinishTracking,
+  updateFinishProgress,
+  flushOnUnload
+} from "@/lib/finish-tracker";
+
+export type PlayerSource = "upload" | "youtube" | "synth";
+export type RepeatMode = "off" | "all" | "one";
+
+export interface PlayerTrack {
+  id: string;
+  title: string;
+  artist: string;
+  handle: string;
+  coverSeed: string;
+  coverPalette: number;
+  source: PlayerSource;
+  youtubeId?: string | null;
+  audioUrl?: string | null;
+  duration?: number | null;
+  lyrics?: string;
+  instrumental?: boolean;
+}
+
+/** Implemented by the dock for non-upload sources (YouTube IFrame, browser synth). */
+export interface PlayerEngine {
+  load(track: PlayerTrack, autoplay: boolean): void;
+  play(): void;
+  pause(): void;
+  seek(t: number): void;
+  setVolume(v: number, muted: boolean): void;
+}
 
 interface PlayerCtx {
-  track: Track | null;
+  ready: boolean;
+  track: PlayerTrack | null;
+  queue: PlayerTrack[];
+  index: number;
   playing: boolean;
   buffering: boolean;
-  position: number;
+  time: number;
   duration: number;
-  playTrack: (t: Track, queue?: string[]) => void;
-  toggle: () => void;
-  next: () => void;
-  prev: () => void;
-  seek: (frac: number) => void;
+  volume: number;
+  muted: boolean;
+  repeat: RepeatMode;
+  shuffle: boolean;
+  error: string | null;
+  hasQueue: boolean;
+  playTrack(t: PlayerTrack, startAt?: number): void;
+  playQueue(tracks: PlayerTrack[], startIndex?: number, startAt?: number): void;
+  toggle(): void;
+  next(): void;
+  prev(): void;
+  seek(t: number): void;
+  setVolume(v: number): void;
+  toggleMute(): void;
+  cycleRepeat(): void;
+  toggleShuffle(): void;
+  queueAdd(t: PlayerTrack, where?: "next" | "last"): void;
+  removeFromQueue(i: number): void;
+  clearQueue(): void;
+  attachEngine(e: PlayerEngine | null): void;
+  reportTime(t: number): void;
+  reportDuration(d: number): void;
+  reportPlaying(p: boolean): void;
+  reportEnded(): void;
+  reportBuffering(b: boolean): void;
+  dismissError(): void;
+  preview: PlayerTrack | null;
+  startPreview(t: PlayerTrack): void;
+  stopPreview(): void;
 }
 
-const PlayerContext = createContext<PlayerCtx | null>(null);
-export function usePlayer() {
-  const c = useContext(PlayerContext);
-  if (!c) throw new Error("player outside provider");
-  return c;
-}
+const K_SESSION = "iloveai:player:session";
+const K_PREFS = "iloveai:player:prefs";
+
+const Ctx = createContext<PlayerCtx | null>(null);
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
-  const store = useStore();
-  const toast = useToast();
-  const { state, setPrefs, incPlay } = store;
-  const prefs = state.prefs;
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const engineRef = useRef<PlayerEngine | null>(null);
+  const intentRef = useRef<{ autoplay: boolean; context: string }>({ autoplay: false, context: "player" });
+  const firedRef = useRef("");
+  const loadSeqRef = useRef(0);
+  const pendingSeekRef = useRef(0);
+  const historyRef = useRef<number[]>([]);
+  const lastSaveRef = useRef(0);
 
-  const [track, setTrack] = useState<Track | null>(null);
+  const [ready, setReady] = useState(false);
+  const [queue, setQueue] = useState<PlayerTrack[]>([]);
+  const [index, setIndex] = useState(-1);
+  const [loadNonce, setLoadNonce] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [buffering, setBuffering] = useState(false);
-  const [position, setPosition] = useState(0);
+  const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [volume, setVolumeState] = useState(0.9);
+  const [muted, setMuted] = useState(false);
+  const [repeat, setRepeat] = useState<RepeatMode>("off");
+  const [shuffle, setShuffle] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<PlayerTrack | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const PREVIEW_VOLUME = 0.38;
 
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const ytRef = useRef<any>(null);
-  const ytHostRef = useRef<HTMLDivElement | null>(null);
-  const ytReadyRef = useRef(false);
-  const queueRef = useRef<string[]>([]);
-  const playToken = useRef(0);
-  const trackRef = useRef<Track | null>(null);
-  trackRef.current = track;
-  const stateRef = useRef(state);
-  stateRef.current = state;
-  const prefsRef = useRef(prefs);
-  prefsRef.current = prefs;
+  const track = index >= 0 && index < queue.length ? queue[index] : null;
 
-  if (!audioRef.current && typeof window !== "undefined") {
-    audioRef.current = new Audio();
-    audioRef.current.preload = "auto";
-  }
+  /* Live mirror so audio callbacks never see stale closures. */
+  const liveRef = useRef({ queue, index, track, time, playing, repeat, shuffle, preview });
+  liveRef.current = { queue, index, track, time, playing, repeat, shuffle, preview };
 
-  const applyVolume = useCallback(() => {
-    const a = audioRef.current;
-    if (a) { a.volume = prefsRef.current.volume; a.muted = prefsRef.current.muted; }
-    const y = ytRef.current;
-    if (y && ytReadyRef.current) {
-      try { y.setVolume(Math.round(prefsRef.current.volume * 100)); prefsRef.current.muted ? y.mute() : y.unMute(); } catch { /* not ready */ }
+  /* ── persistence ── */
+
+  const savePrefs = useCallback((p: { volume?: number; muted?: boolean; repeat?: RepeatMode; shuffle?: boolean }) => {
+    try {
+      const cur = JSON.parse(localStorage.getItem(K_PREFS) ?? "{}");
+      localStorage.setItem(K_PREFS, JSON.stringify({ ...cur, ...p }));
+    } catch { /* private mode */ }
+  }, []);
+
+  const saveSession = useCallback(() => {
+    try {
+      const { queue, index, time, track } = liveRef.current;
+      if (!track) return;
+      lastSaveRef.current = Date.now();
+      localStorage.setItem(K_SESSION, JSON.stringify({ queue, index, time, savedAt: Date.now() }));
+    } catch { /* quota */ }
+  }, []);
+
+  /* ── analytics: one play per track start ── */
+
+  const firePlay = useCallback(() => {
+    const { track } = liveRef.current;
+    if (!track) return;
+    const key = `${track.id}:${loadSeqRef.current}`;
+    if (firedRef.current === key) return;
+    firedRef.current = key;
+    try { trackPlay(track.id, intentRef.current.context); } catch { /* never block playback */ }
+    // Start finish-rate tracking with the track's known duration
+    const dur = track.duration && track.duration > 0 ? track.duration : 0;
+    if (dur > 0) startFinishTracking(track.id, dur);
+  }, []);
+
+  /* ── transport internals ── */
+
+  const seekTo = useCallback((t: number) => {
+    const { track } = liveRef.current;
+    if (!track) return;
+    const max = liveRef.current.track?.duration ? Math.max(liveRef.current.track.duration, 0) : Infinity;
+    const v = Math.max(0, Math.min(t, Number.isFinite(max) ? max : t));
+    setTime(v);
+    if (track.source === "upload") {
+      const a = audioRef.current;
+      if (a) { try { a.currentTime = v; } catch { /* metadata not ready */ } }
+    } else {
+      engineRef.current?.seek(v);
     }
   }, []);
 
-  useEffect(() => { applyVolume(); }, [prefs.muted, prefs.volume, applyVolume]);
-
-  const stopAll = useCallback(() => {
-    audioRef.current?.pause();
-    try { ytRef.current?.pauseVideo?.(); } catch { /* ignore */ }
+  const playInternal = useCallback(() => {
+    const { track } = liveRef.current;
+    if (!track) return;
+    if (track.source === "upload") {
+      const a = audioRef.current;
+      if (!a) return;
+      a.play().catch(() => {
+        setError("Your browser blocked autoplay — press play once to continue.");
+        setPlaying(false);
+      });
+    } else {
+      engineRef.current?.play();
+    }
   }, []);
 
-  const step = useCallback((dir: 1 | -1) => {
-    const cur = trackRef.current;
-    if (!cur) return;
-    const q = queueRef.current.length ? queueRef.current : [cur.id];
-    const idx = q.indexOf(cur.id);
-    const nextId = q[(idx + dir + q.length) % q.length];
-    const t = stateRef.current.tracks.find((x) => x.id === nextId);
-    if (t) playTrackRef.current(t, q);
+  const pauseInternal = useCallback(() => {
+    const { track } = liveRef.current;
+    if (!track) return;
+    if (track.source === "upload") audioRef.current?.pause();
+    else engineRef.current?.pause();
   }, []);
 
-  const playTrack = useCallback(async (t: Track, queue?: string[]) => {
-    const token = ++playToken.current;
-    if (queue && queue.length) queueRef.current = queue;
-    else if (!queueRef.current.includes(t.id)) queueRef.current = [t.id, ...queueRef.current];
-    stopAll();
-    setTrack(t);
-    setPosition(0);
-    setDuration(t.duration ?? 0);
-    setBuffering(true);
-    setPlaying(false);
-    incPlay(t.id);
-
-    try {
-      if ("mediaSession" in navigator) {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: t.title,
-          artist: stateRef.current.users.find((u) => u.id === t.userId)?.name ?? "I Love AI Music",
-          album: "I Love AI Music"
-        });
+  const advance = useCallback((manual: boolean) => {
+    const { queue, index, repeat, shuffle } = liveRef.current;
+    if (!queue.length) return;
+    let ni: number;
+    if (shuffle && queue.length > 1) {
+      do { ni = Math.floor(Math.random() * queue.length); } while (ni === index);
+    } else {
+      ni = index + 1;
+      if (ni >= queue.length) {
+        if (repeat === "all") ni = 0;
+        else { setPlaying(false); saveSession(); return; }
       }
-    } catch { /* unsupported */ }
+    }
+    historyRef.current.push(index);
+    intentRef.current = { autoplay: true, context: manual ? "player" : "autoplay" };
+    loadSeqRef.current += 1;
+    setIndex(ni);
+    setLoadNonce((n) => n + 1);
+  }, [saveSession]);
 
-    if (t.source === "youtube" && t.youtubeId) {
-      try {
-        const YT = await loadYouTubeApi();
-        if (token !== playToken.current) return;
-        if (!ytRef.current && ytHostRef.current) {
-          ytRef.current = new YT.Player(ytHostRef.current, {
-            width: "112", height: "63", videoId: t.youtubeId,
-            playerVars: { autoplay: 1, controls: 0, rel: 0, playsinline: 1, origin: window.location.origin },
-            events: {
-              onReady: (e: any) => {
-                ytReadyRef.current = true;
-                applyVolume();
-                e.target.playVideo();
-              },
-              onStateChange: (e: any) => {
-                if (trackRef.current?.source !== "youtube") return;
-                if (e.data === 3) { setPlaying(true); setBuffering(false); }
-                else if (e.data === 2) { setPlaying(false); setBuffering(false); }
-                else if (e.data === 1) { setBuffering(true); }
-                else if (e.data === 0) {
-                  if (prefsRef.current.repeatOne) { try { ytRef.current.seekTo(0, true); ytRef.current.playVideo(); } catch { /* ignore */ } }
-                  else step(1);
-                }
-              },
-              onError: () => {
-                setBuffering(false); setPlaying(false);
-                toast.push({ kind: "err", msg: "This video can't be embedded — opening on YouTube.", action: { label: "Open", fn: () => window.open(ytWatch(t.youtubeId!), "_blank") } });
-              }
-            }
-          });
-        } else if (ytRef.current) {
-          ytRef.current.loadVideoById(t.youtubeId);
-          applyVolume();
-        }
-      } catch {
-        if (token !== playToken.current) return;
-        setBuffering(false); setPlaying(false);
-        toast.push({ kind: "err", msg: "YouTube player unavailable here.", action: { label: "Open", fn: () => window.open(ytWatch(t.youtubeId!), "_blank") } });
-      }
+  const handleEnded = useCallback(() => {
+    // Track reached 100% — updateFinishProgress will fire the milestone
+    // on the next timeupdate, but we can also force it here for safety
+    const { track } = liveRef.current;
+    if (track?.duration && track.duration > 0) {
+      updateFinishProgress(track.duration, false);
+    }
+    stopFinishTracking();
+    if (liveRef.current.repeat === "one") {
+      seekTo(0);
+      playInternal();
       return;
     }
+    advance(false);
+  }, [advance, playInternal, seekTo]);
 
-    // audio source
-    try {
-      let key = t.audioKey;
-      if (!key && t.preset) key = await ensureTrackAudio(t.id, t.preset);
-      if (token !== playToken.current) return;
-      if (!key) throw new Error("no-audio");
-      const url = await getMediaUrl(key);
-      if (token !== playToken.current) return;
-      if (!url) throw new Error("no-media");
-      const a = audioRef.current!;
-      a.src = url;
-      a.currentTime = 0;
-      applyVolume();
-      await a.play();
-      if (token !== playToken.current) { a.pause(); return; }
-      setPlaying(true);
-      setBuffering(false);
-    } catch (err: any) {
-      if (token !== playToken.current) return;
-      setBuffering(false); setPlaying(false);
-      if (err?.name === "NotAllowedError") toast.push({ kind: "info", msg: "Tap play to start the music." });
-      else toast.push({ kind: "err", msg: "Couldn't load this audio. Try re-uploading the file." });
-    }
-  }, [applyVolume, incPlay, step, stopAll, toast]);
+  /* ── owned <audio> element for uploads ── */
 
-  const playTrackRef = useRef(playTrack);
-  playTrackRef.current = playTrack;
-
-  // audio element events
   useEffect(() => {
-    const a = audioRef.current;
-    if (!a) return;
-    const onMeta = () => { if (isFinite(a.duration) && a.duration > 0) setDuration(a.duration); };
-    const onEnd = () => {
-      if (trackRef.current?.source !== "upload") return;
-      if (prefsRef.current.repeatOne) { a.currentTime = 0; a.play().catch(() => {}); }
-      else step(1);
+    const a = new Audio();
+    a.preload = "metadata";
+    audioRef.current = a;
+
+    const onTime = () => {
+      const t = a.currentTime;
+      setTime(t);
+      if (Date.now() - lastSaveRef.current > 5000) saveSession();
+      // Finish-rate tracking: only for real plays, never previews
+      updateFinishProgress(t, false);
     };
-    const onPlay = () => { if (trackRef.current?.source === "upload") setPlaying(true); };
-    const onPause = () => { if (trackRef.current?.source === "upload") setPlaying(false); };
+    const onDur = () => { if (Number.isFinite(a.duration) && a.duration > 0) setDuration(a.duration); };
+    const onMeta = () => {
+      if (pendingSeekRef.current > 0) {
+        try { a.currentTime = Math.min(pendingSeekRef.current, Math.max((a.duration || 1) - 1, 0)); } catch { /* not ready */ }
+        pendingSeekRef.current = 0;
+      }
+    };
+    const onPlaying = () => { setBuffering(false); firePlay(); };
+    const onPlay = () => setPlaying(true);
+    const onPause = () => { setPlaying(false); saveSession(); };
+    const onWaiting = () => setBuffering(true);
+    const onCanPlay = () => setBuffering(false);
+    const onEnded = () => handleEnded();
+    const onErr = () => {
+      setError("This track could not be played right now.");
+      setPlaying(false);
+      setBuffering(false);
+    };
+
+    a.addEventListener("timeupdate", onTime);
+    a.addEventListener("durationchange", onDur);
     a.addEventListener("loadedmetadata", onMeta);
-    a.addEventListener("ended", onEnd);
+    a.addEventListener("playing", onPlaying);
     a.addEventListener("play", onPlay);
     a.addEventListener("pause", onPause);
+    a.addEventListener("waiting", onWaiting);
+    a.addEventListener("canplay", onCanPlay);
+    a.addEventListener("ended", onEnded);
+    a.addEventListener("error", onErr);
+
     return () => {
+      a.pause();
+      stopFinishTracking();
+      if (previewAudioRef.current) {
+        try { previewAudioRef.current.pause(); previewAudioRef.current.removeAttribute("src"); } catch { /* ignore */ }
+        previewAudioRef.current = null;
+      }
+      a.removeEventListener("timeupdate", onTime);
+      a.removeEventListener("durationchange", onDur);
       a.removeEventListener("loadedmetadata", onMeta);
-      a.removeEventListener("ended", onEnd);
+      a.removeEventListener("playing", onPlaying);
       a.removeEventListener("play", onPlay);
       a.removeEventListener("pause", onPause);
+      a.removeEventListener("waiting", onWaiting);
+      a.removeEventListener("canplay", onCanPlay);
+      a.removeEventListener("ended", onEnded);
+      a.removeEventListener("error", onErr);
+      audioRef.current = null;
     };
-  }, [step]);
+  }, [firePlay, handleEnded, saveSession]);
 
-  // progress polling & next track prefetch
-  useEffect(() => {
-    if (!playing || !track) return;
-    
-    // Prefetch next track audio if we are in the last 15 seconds
-    if (track.source === "upload" && duration > 0 && (duration - position) < 15) {
-      const q = queueRef.current.length ? queueRef.current : [track.id];
-      const idx = q.indexOf(track.id);
-      const nextId = q[(idx + 1 + q.length) % q.length];
-      if (nextId !== track.id) {
-        const nextTrack = stateRef.current.tracks.find((x) => x.id === nextId);
-        if (nextTrack && nextTrack.source === "upload" && nextTrack.audioKey) {
-          // Silently fetch and cache the next audio blob in IndexedDB
-          getMediaUrl(nextTrack.audioKey).catch(() => {});
-        }
-      }
-    }
+  /* ── hydration: prefs + last session (never autoplay) ── */
 
-    const iv = setInterval(() => {
-      if (track.source === "youtube") {
-        try {
-          const y = ytRef.current;
-          if (y && ytReadyRef.current) {
-            setPosition(y.getCurrentTime?.() ?? 0);
-            const d = y.getDuration?.() ?? 0;
-            if (d > 0) setDuration(d);
-          }
-        } catch { /* ignore */ }
-      } else {
-        const a = audioRef.current;
-        if (a) setPosition(a.currentTime);
-      }
-    }, 500);
-    return () => clearInterval(iv);
-  }, [playing, track]);
-
-  // stop if track deleted
-  useEffect(() => {
-    if (track && !state.tracks.some((t) => t.id === track.id)) {
-      stopAll();
-      setTrack(null); setPlaying(false); setBuffering(false);
-    }
-  }, [state.tracks, track, stopAll]);
-
-  // media session actions
   useEffect(() => {
     try {
-      if ("mediaSession" in navigator) {
-        navigator.mediaSession.setActionHandler("play", () => playTrackRef.current && toggleRef.current());
-        navigator.mediaSession.setActionHandler("pause", () => toggleRef.current());
-        navigator.mediaSession.setActionHandler("nexttrack", () => step(1));
-        navigator.mediaSession.setActionHandler("previoustrack", () => step(-1));
+      const prefs = JSON.parse(localStorage.getItem(K_PREFS) ?? "{}");
+      if (typeof prefs.volume === "number") setVolumeState(Math.max(0, Math.min(1, prefs.volume)));
+      if (typeof prefs.muted === "boolean") setMuted(prefs.muted);
+      if (prefs.repeat === "off" || prefs.repeat === "all" || prefs.repeat === "one") setRepeat(prefs.repeat);
+      if (typeof prefs.shuffle === "boolean") setShuffle(prefs.shuffle);
+
+      const s = JSON.parse(localStorage.getItem(K_SESSION) ?? "null");
+      if (s && Array.isArray(s.queue) && s.queue.length > 0 && Number.isInteger(s.index) && s.index >= 0 && s.index < s.queue.length) {
+        intentRef.current = { autoplay: false, context: "player" };
+        pendingSeekRef.current = typeof s.time === "number" ? s.time : 0;
+        setQueue(s.queue);
+        setIndex(s.index);
       }
-    } catch { /* unsupported */ }
-  }, [step]);
-
-  const toggle = useCallback(() => {
-    const t = trackRef.current;
-    if (!t) return;
-    if (t.source === "youtube") {
-      try { playing ? ytRef.current?.pauseVideo() : ytRef.current?.playVideo(); } catch { /* ignore */ }
-    } else {
-      const a = audioRef.current!;
-      if (a.paused) a.play().catch(() => toast.push({ kind: "info", msg: "Tap play again to start." }));
-      else a.pause();
-    }
-  }, [playing, toast]);
-  const toggleRef = useRef(toggle);
-  toggleRef.current = toggle;
-
-  const seek = useCallback((frac: number) => {
-    const t = trackRef.current;
-    if (!t || t.live) return;
-    const f = clamp(frac, 0, 1);
-    if (t.source === "youtube") {
-      try { const d = ytRef.current?.getDuration?.() ?? 0; if (d > 0) { ytRef.current.seekTo(f * d, true); setPosition(f * d); } } catch { /* ignore */ }
-    } else {
-      const a = audioRef.current!;
-      if (isFinite(a.duration) && a.duration > 0) { a.currentTime = f * a.duration; setPosition(a.currentTime); }
-    }
+    } catch { /* fresh start */ }
+    setReady(true);
   }, []);
 
-  const live = !!track?.live;
-  const frac = duration > 0 ? clamp(position / duration, 0, 1) : 0;
-  const artist = track ? state.users.find((u) => u.id === track.userId) : undefined;
+  /* ── apply volume/mute to whatever is sounding ── */
 
-  const ctx: PlayerCtx = { track, playing, buffering, position, duration, playTrack, toggle, next: () => step(1), prev: () => step(-1), seek };
+  useEffect(() => {
+    const a = audioRef.current;
+    if (a) { a.volume = volume; a.muted = muted; }
+    engineRef.current?.setVolume(volume, muted);
+  }, [volume, muted, ready]);
 
-  return (
-    <PlayerContext.Provider value={ctx}>
-      {children}
-      <div className={`pbar${track ? "" : " pbar-hidden"}`} aria-label="Music player">
-        {!live && (
-          <input
-            className="pbar-progress range" type="range" min={0} max={1000} value={Math.round(frac * 1000)}
-            style={{ ["--p" as any]: `${frac * 100}%` }}
-            onChange={(e) => seek(Number(e.target.value) / 1000)}
-            aria-label="Seek"
-          />
-        )}
-        {live && <div className="pbar-livebar" />}
-        <div className="pbar-inner">
-          <div className="p-media">
-            <div className={`yt-shell${track?.source === "youtube" ? " on" : ""}`}>
-              <div ref={ytHostRef} />
-            </div>
-            {track && track.source !== "youtube" && <PlayerCover track={track} />}
-            {track && (
-              <Link href={`/track/${track.id}`} className="p-info">
-                <span className="p-title">{track.title}</span>
-                <span className="p-artist">{artist?.name ?? "Unknown artist"}</span>
-              </Link>
-            )}
-          </div>
-          <div className="p-controls">
-            <button className="icon-btn" onClick={() => step(-1)} aria-label="Previous track"><SkipBack size={18} /></button>
-            <button className="p-play" onClick={toggle} aria-label={playing ? "Pause" : "Play"}>
-              {buffering ? <Loader2 size={20} className="spin" /> : playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" className="nudge" />}
-            </button>
-            <button className="icon-btn" onClick={() => step(1)} aria-label="Next track"><SkipForward size={18} /></button>
-            <button
-              className={`icon-btn repeat-btn${prefs.repeatOne ? " on" : ""}`}
-              onClick={() => setPrefs({ repeatOne: !prefs.repeatOne })}
-              aria-label={prefs.repeatOne ? "Repeat one on" : "Repeat one off"} title="Repeat this track"
-            ><Repeat size={16} /></button>
-          </div>
-          <div className="p-times">
-            {live ? <span className="live-badge"><i />LIVE</span> : (
-              <>
-                <span>{formatDuration(position)}</span>
-                <input
-                  className="range p-seek" type="range" min={0} max={1000} value={Math.round(frac * 1000)}
-                  style={{ ["--p" as any]: `${frac * 100}%` }}
-                  onChange={(e) => seek(Number(e.target.value) / 1000)} aria-label="Seek"
-                />
-                <span>{formatDuration(duration)}</span>
-              </>
-            )}
-          </div>
-          <div className="p-vol">
-            <button className="icon-btn" onClick={() => setPrefs({ muted: !prefs.muted })} aria-label={prefs.muted ? "Unmute" : "Mute"}>
-              {prefs.muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-            </button>
-            <input
-              className="range vol-range" type="range" min={0} max={100} value={Math.round(prefs.volume * 100)}
-              style={{ ["--p" as any]: `${prefs.volume * 100}%` }}
-              onChange={(e) => setPrefs({ volume: Number(e.target.value) / 100, muted: false })}
-              aria-label="Volume"
-            />
-            {track && (
-              <Link href={`/track/${track.id}`} className="icon-btn" aria-label="Open track page"><ArrowUpRight size={18} /></Link>
-            )}
-          </div>
-        </div>
-      </div>
-    </PlayerContext.Provider>
-  );
+  /* ── load the current track whenever it changes ── */
+
+  useEffect(() => {
+    if (!ready || !track) return;
+    setError(null);
+    setTime(pendingSeekRef.current || 0);
+    setDuration(track.duration ?? 0);
+    firedRef.current = "";
+
+    if (track.source === "upload") {
+      const a = audioRef.current;
+      if (!a) return;
+      if (track.audioUrl) {
+        a.src = track.audioUrl;
+        a.load();
+        if (intentRef.current.autoplay) playInternal();
+      } else {
+        setError("This upload has no playable audio yet.");
+      }
+    } else if (engineRef.current) {
+      engineRef.current.load(track, intentRef.current.autoplay);
+    }
+    saveSession();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [track?.id, loadNonce, ready]);
+
+  /* ── flush position on hide/unload ── */
+
+  useEffect(() => {
+    const onHide = () => { if (document.hidden) saveSession(); };
+    const onUnload = () => saveSession();
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("beforeunload", onUnload);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("beforeunload", onUnload);
+    };
+  }, [saveSession]);
+
+  /* ── media session: lock-screen + hardware keys ── */
+
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+    try {
+      if (!track) { navigator.mediaSession.metadata = null; return; }
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: track.title,
+        artist: track.artist,
+        album: "I Love AI Music",
+        artwork: [{ src: coverUrl(track.coverSeed, track.coverPalette), sizes: "512x512" }]
+      });
+      navigator.mediaSession.setActionHandler("play", () => playInternal());
+      navigator.mediaSession.setActionHandler("pause", () => pauseInternal());
+      navigator.mediaSession.setActionHandler("previoustrack", () => prevAction());
+      navigator.mediaSession.setActionHandler("nexttrack", () => advance(true));
+      navigator.mediaSession.setActionHandler("seekto", (d) => { if (typeof d.seekTime === "number") seekTo(d.seekTime); });
+    } catch { /* unsupported */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [track?.id]);
+
+  /* ── public actions ── */
+
+  const playQueue = useCallback((tracks: PlayerTrack[], startIndex = 0, startAt = 0) => {
+    stopPreview();
+    stopFinishTracking(); // reset tracker from previous track
+    const clean = (tracks ?? []).filter((t) => t && t.id);
+    if (!clean.length) return;
+    const i = Math.max(0, Math.min(startIndex, clean.length - 1));
+    historyRef.current = [];
+    pendingSeekRef.current = Math.max(0, startAt);
+    intentRef.current = { autoplay: true, context: "player" };
+    loadSeqRef.current += 1;
+    setQueue(clean);
+    setIndex(i);
+    setLoadNonce((n) => n + 1);
+  }, []);
+
+  const playTrack = useCallback((t: PlayerTrack, startAt = 0) => playQueue([t], 0, startAt), [playQueue]);
+
+  const toggle = useCallback(() => {
+    if (!liveRef.current.track) return;
+    if (liveRef.current.playing) pauseInternal();
+    else playInternal();
+  }, [pauseInternal, playInternal]);
+
+  const nextAction = useCallback(() => advance(true), [advance]);
+
+  const prevAction = useCallback(() => {
+    const { index } = liveRef.current;
+    if (liveRef.current.time > 4) { seekTo(0); return; }
+    const h = historyRef.current;
+    if (h.length) {
+      intentRef.current = { autoplay: true, context: "player" };
+      loadSeqRef.current += 1;
+      setIndex(h.pop() as number);
+      setLoadNonce((n) => n + 1);
+      return;
+    }
+    if (index > 0) {
+      intentRef.current = { autoplay: true, context: "player" };
+      loadSeqRef.current += 1;
+      setIndex(index - 1);
+      setLoadNonce((n) => n + 1);
+    } else seekTo(0);
+  }, [seekTo]);
+
+  const seek = useCallback((t: number) => seekTo(t), [seekTo]);
+
+  const setVolume = useCallback((v: number) => {
+    const c = Math.max(0, Math.min(1, v));
+    setVolumeState(c);
+    if (c > 0 && liveRef.current) setMuted(false);
+    savePrefs({ volume: c, muted: false });
+  }, [savePrefs]);
+
+  const toggleMute = useCallback(() => {
+    setMuted((m) => { savePrefs({ muted: !m }); return !m; });
+  }, [savePrefs]);
+
+  const cycleRepeat = useCallback(() => {
+    setRepeat((r) => {
+      const nx: RepeatMode = r === "off" ? "all" : r === "all" ? "one" : "off";
+      savePrefs({ repeat: nx });
+      return nx;
+    });
+  }, [savePrefs]);
+
+  const toggleShuffle = useCallback(() => {
+    setShuffle((s) => { savePrefs({ shuffle: !s }); return !s; });
+    historyRef.current = [];
+  }, [savePrefs]);
+
+  const queueAdd = useCallback((t: PlayerTrack, where: "next" | "last" = "last") => {
+    if (!t?.id) return;
+    setQueue((q) => {
+      const nq = [...q];
+      if (where === "next") nq.splice(liveRef.current.index + 1, 0, t);
+      else nq.push(t);
+      return nq;
+    });
+  }, []);
+
+  const removeFromQueue = useCallback((i: number) => {
+    setQueue((q) => {
+      if (i < 0 || i >= q.length) return q;
+      const nq = q.filter((_, k) => k !== i);
+      const cur = liveRef.current.index;
+      if (i === cur) {
+        if (!nq.length) { setIndex(-1); pauseInternal(); }
+        else { loadSeqRef.current += 1; setIndex(Math.min(i, nq.length - 1)); setLoadNonce((n) => n + 1); }
+      } else if (i < cur) setIndex(cur - 1);
+      return nq;
+    });
+    historyRef.current = [];
+  }, [pauseInternal]);
+
+  const clearQueue = useCallback(() => {
+    pauseInternal();
+    setQueue([]);
+    setIndex(-1);
+    setTime(0);
+    setPlaying(false);
+    historyRef.current = [];
+    try { localStorage.removeItem(K_SESSION); } catch { /* ignore */ }
+  }, [pauseInternal]);
+
+  const attachEngine = useCallback((e: PlayerEngine | null) => {
+    engineRef.current = e;
+    const { track } = liveRef.current;
+    if (e && track && track.source !== "upload") e.load(track, false);
+  }, []);
+
+  /* Engine reporting API (YouTube / synth drivers call these). */
+  const reportTime = useCallback((t: number) => {
+    setTime(t);
+    if (Date.now() - lastSaveRef.current > 5000) saveSession();
+    // Finish-rate tracking for non-upload sources (YouTube, synth)
+    updateFinishProgress(t, !!liveRef.current.preview);
+  }, [saveSession]);
+  const reportDuration = useCallback((d: number) => { if (Number.isFinite(d) && d > 0) setDuration(d); }, []);
+  const reportPlaying = useCallback((p: boolean) => {
+    setPlaying(p);
+    setBuffering(false);
+    if (p) firePlay();
+  }, [firePlay]);
+  const reportEnded = useCallback(() => handleEnded(), [handleEnded]);
+  const reportBuffering = useCallback((b: boolean) => setBuffering(b), []);
+  const dismissError = useCallback(() => setError(null), []);
+
+  /* ── preview: separate audio, never fires trackPlay ── */
+  const stopPreview = useCallback(() => {
+    const a = previewAudioRef.current;
+    if (a) {
+      try {
+        a.pause();
+        a.removeAttribute("src");
+        a.load();
+      } catch { /* ignore */ }
+      previewAudioRef.current = null;
+    }
+    setPreview(null);
+  }, []);
+
+  const startPreview = useCallback((t: PlayerTrack) => {
+    if (!t?.id || t.source !== "upload" || !t.audioUrl) return;
+    // Don't preview the track that's already playing
+    if (liveRef.current.track?.id === t.id && liveRef.current.playing) return;
+    // Don't restart if already previewing this track
+    if (liveRef.current.preview?.id === t.id) return;
+
+    stopPreview();
+
+    const a = new Audio();
+    a.preload = "auto";
+    a.volume = PREVIEW_VOLUME;
+    a.src = t.audioUrl;
+    a.addEventListener("ended", () => {
+      try { a.currentTime = 0; void a.play(); } catch { /* ignore */ }
+    });
+    previewAudioRef.current = a;
+    setPreview(t);
+    a.play().catch(() => {
+      // Autoplay blocked — silently drop, no error toast
+      previewAudioRef.current = null;
+      setPreview(null);
+    });
+  }, [stopPreview]);
+
+  const value = useMemo<PlayerCtx>(() => ({
+    ready, track, queue, index, playing, buffering, time, duration,
+    volume, muted, repeat, shuffle, error, hasQueue: queue.length > 0,
+    playTrack, playQueue, toggle, next: nextAction, prev: prevAction,
+    seek, setVolume, toggleMute, cycleRepeat, toggleShuffle,
+    queueAdd, removeFromQueue, clearQueue, attachEngine,
+    reportTime, reportDuration, reportPlaying, reportEnded, reportBuffering, dismissError,
+    preview, startPreview, stopPreview
+  }), [
+    ready, track, queue, index, playing, buffering, time, duration,
+    volume, muted, repeat, shuffle, error, preview,
+    playTrack, playQueue, toggle, nextAction, prevAction, seek, setVolume,
+    toggleMute, cycleRepeat, toggleShuffle, queueAdd, removeFromQueue, clearQueue,
+    attachEngine, reportTime, reportDuration, reportPlaying, reportEnded, reportBuffering, dismissError,
+    startPreview, stopPreview
+  ]);
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-function PlayerCover({ track }: { track: Track }) {
-  const media = useMediaUrl(track.thumbKey);
-  const src = media ?? coverUrl(track.coverSeed, track.coverPalette);
-  return <img className="p-cover" src={src} alt="" />;
+export function usePlayer(): PlayerCtx {
+  const ctx = useContext(Ctx);
+  if (!ctx) throw new Error("usePlayer must be used inside <PlayerProvider>");
+  return ctx;
 }

@@ -10,7 +10,9 @@ import {
   AlertTriangle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Bookmark,
   Plus, Minus, Lock, Home, UserPlus, Sparkles, Clock, Save, Inbox, Zap, ArrowLeft,
   Link2, Globe,
-  BarChart2
+BarChart2,
+Flame,
+Mail
 } from "lucide-react";
 import { useStore, useToast } from "@/lib/store";
 import { avatarUrl, coverUrl } from "@/lib/covers";
@@ -21,7 +23,7 @@ import { DateRangePicker } from "@/components/ui/date-range-picker";
 /* ══════════════ types ══════════════ */
 
 type Role = "user" | "moderator" | "admin";
-type Tab = "overview" | "creators" | "tracks" | "reports" | "insights" | "system" | "pulse";
+type Tab = "overview" | "creators" | "tracks" | "reports" | "insights" | "system" | "pulse" | "challenges";
 
 interface Stats { tracks: number; live: number; hidden: number; deleted: number; plays: number; likes: number; comments: number }
 interface Creator {
@@ -88,6 +90,152 @@ const storeViews = (v: SavedView[]) => { try { localStorage.setItem(VIEWS_KEY, J
 const SOURCE_TONE: Record<string, string> = { upload: "var(--lime)", synth: "var(--violet)", youtube: "var(--red)" };
 const nf = (n: number) => formatCount(Number.isFinite(n) ? n : 0);
 const dayLabel = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en", { month: "short", day: "numeric" });
+const presetToDays = (p: string) => {
+  switch (p) {
+    case "last7": return 7;
+    case "last30": return 30;
+    case "last90": return 90;
+    case "last365": return 365;
+    default: return 30;
+  }
+};
+
+/* ══════════════ finish-rate dashboard ══════════════ */
+function FinishRateDashboard({ days }: { days?: number }) {
+  const [rows, setRows] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [windowDays, setWindowDays] = useState(days ?? 30);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/finish-rates?days=${windowDays}&limit=20`, { cache: "no-store" });
+      const d = await res.json();
+      if (d?.ok) setRows(d.rows ?? []);
+      else setError(d?.error ?? "Could not load finish rates.");
+    } catch {
+      setError("Network error.");
+    }
+    setLoading(false);
+  }, [windowDays]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  if (loading && rows.length === 0) return <SkelRows n={8} />;
+  if (error) return (
+    <Empty icon={<AlertTriangle size={24} />} title="Finish-rate unavailable" body={error}
+      actions={<button className="adm-btn primary" onClick={load}><RefreshCw size={14} /> Retry</button>} />
+  );
+
+  if (rows.length === 0) {
+    return (
+      <section className="adm-panel">
+        <div className="adm-panel-head">
+          <h2 className="adm-panel-title"><Activity size={16} /> Finish-rate funnel</h2>
+          <span className="adm-panel-note">last {windowDays} days</span>
+        </div>
+        <Empty icon={<BarChart2 size={24} />} title="No finish data yet"
+          body="Finish-rate events start appearing as listeners play tracks through to completion. Check back after a few days of traffic." />
+      </section>
+    );
+  }
+
+  // Platform-wide averages
+  const totalPlays = rows.reduce((a, r) => a + Number(r.total_plays ?? 0), 0);
+  const totalFinish = rows.reduce((a, r) => a + Number(r.reached_100 ?? 0), 0);
+  const platformFinishPct = totalPlays > 0 ? (100 * totalFinish / totalPlays).toFixed(1) : "0.0";
+
+  return (
+    <>
+      <section className="adm-panel">
+        <div className="adm-panel-head">
+          <h2 className="adm-panel-title"><Activity size={16} /> Finish-rate funnel</h2>
+          <div className="adm-head-right" style={{ gap: 8 }}>
+            <div className="adm-range" role="group" aria-label="Window">
+              {[7, 30, 90].map((d) => (
+                <button key={d} className={`adm-range-btn${windowDays === d ? " on" : ""}`} onClick={() => setWindowDays(d)}>{d}d</button>
+              ))}
+            </div>
+            <button className="adm-btn" onClick={load}><RefreshCw size={14} /> Refresh</button>
+          </div>
+        </div>
+
+        <div className="adm-stats" style={{ gridTemplateColumns: "repeat(4, 1fr)", marginBottom: 18 }}>
+          <div className="adm-mini-stat" style={{ borderColor: "var(--cyan)", background: "rgba(34,211,238,0.08)" }}>
+            <b style={{ color: "var(--cyan)" }}>{nf(totalPlays)}</b><em>Total plays</em>
+          </div>
+          <div className="adm-mini-stat" style={{ borderColor: "var(--lime)", background: "rgba(163,230,53,0.08)" }}>
+            <b style={{ color: "var(--lime)" }}>{platformFinishPct}%</b><em>Platform finish rate</em>
+          </div>
+          <div className="adm-mini-stat">
+            <b>{nf(rows.length)}</b><em>Tracks with plays</em>
+          </div>
+          <div className="adm-mini-stat">
+            <b>{nf(rows.filter((r) => Number(r.finish_rate_pct ?? 0) >= 50).length)}</b><em>Tracks ≥50% finish</em>
+          </div>
+        </div>
+
+        <div className="adm-table-wrap" style={{ border: "none", background: "transparent" }}>
+          <table className="adm-table adm-finish-table">
+            <thead>
+              <tr>
+                <th>Track</th>
+                <th>Artist</th>
+                <th style={{ textAlign: "right" }}>Plays</th>
+                <th>Funnel</th>
+                <th style={{ textAlign: "right" }}>Finish</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const r25 = Number(r.reached_25 ?? 0);
+                const r50 = Number(r.reached_50 ?? 0);
+                const r75 = Number(r.reached_75 ?? 0);
+                const r100 = Number(r.reached_100 ?? 0);
+                const plays = Number(r.total_plays ?? 0);
+                const finishPct = Number(r.finish_rate_pct ?? 0);
+                const max = Math.max(r25, r50, r75, r100, 1);
+                const tone = finishPct >= 60 ? "var(--lime)" : finishPct >= 30 ? "var(--amber)" : "var(--red)";
+                return (
+                  <tr key={r.track_id}>
+                    <td data-label="Track"><strong>{r.title}</strong></td>
+                    <td data-label="Artist" style={{ color: "var(--muted)" }}>
+                      <Link href={`/profile/${r.artist_handle}`} style={{ color: "inherit", textDecoration: "none" }}>
+                        {r.artist_name}
+                      </Link>
+                    </td>
+                    <td data-label="Plays" className="adm-td-num">{nf(plays)}</td>
+                    <td data-label="Funnel">
+                      <div className="adm-funnel">
+                        <div className="adm-funnel-bar" style={{ width: `${(r25 / max) * 100}%`, background: "var(--cyan)" }} title={`${r25} reached 25%`} />
+                        <div className="adm-funnel-bar" style={{ width: `${(r50 / max) * 100}%`, background: "var(--violet)" }} title={`${r50} reached 50%`} />
+                        <div className="adm-funnel-bar" style={{ width: `${(r75 / max) * 100}%`, background: "var(--magenta)" }} title={`${r75} reached 75%`} />
+                        <div className="adm-funnel-bar" style={{ width: `${(r100 / max) * 100}%`, background: tone }} title={`${r100} finished`} />
+                      </div>
+                      <div className="adm-funnel-labels">
+                        <span>25% · {nf(r25)}</span>
+                        <span>50% · {nf(r50)}</span>
+                        <span>75% · {nf(r75)}</span>
+                        <span>100% · {nf(r100)}</span>
+                      </div>
+                    </td>
+                    <td data-label="Finish" className="adm-td-num">
+                      <span className="adm-finish-pill" style={{ background: `color-mix(in srgb, ${tone} 18%, transparent)`, color: tone, borderColor: `color-mix(in srgb, ${tone} 40%, transparent)` }}>
+                        {finishPct.toFixed(1)}%
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}
 
 /* ══════════════ atoms ══════════════ */
 
@@ -809,6 +957,44 @@ function SystemTab({ onBack }: { onBack: () => void }) {
   );
 }
 
+/* ══════════════ weekly digest ══════════════ */
+function DigestPanel() {
+const toast = useToast();
+const [busy, setBusy] = useState(false);
+const [result, setResult] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
+const send = async () => {
+setBusy(true); setResult(null);
+try {
+const res = await fetch("/api/admin/digest/trigger", { method: "POST" });
+const d = await res.json();
+if (d?.ok) {
+setResult({ kind: "ok", msg: `Digest sent to ${d.sent ?? 0} of ${d.total ?? 0} subscribers.` });
+toast.push({ kind: "ok", msg: "Weekly digest delivered." });
+} else {
+setResult({ kind: "err", msg: d?.error ?? "Digest failed." });
+}
+} catch {
+setResult({ kind: "err", msg: "Network error." });
+}
+setBusy(false);
+};
+return (
+<section className="adm-panel" style={{ marginTop: 18 }}>
+<div className="adm-panel-head">
+<h2 className="adm-panel-title"><Mail size={16} /> Weekly digest</h2>
+<span className="adm-panel-note">Resend</span>
+</div>
+<p style={{ fontSize: 12.5, color: "var(--muted)", lineHeight: 1.6, margin: "0 0 14px" }}>
+Email every subscribed creator a weekly recap: top 5 tracks, active challenge, new creators.
+Skips anyone who received a digest in the last 6 days.
+</p>
+<button className="adm-btn primary" onClick={send} disabled={busy}>
+{busy ? <Loader2 size={14} className="adm-spin" /> : <Mail size={14} />} Send weekly digest now
+</button>
+{result && <div className={`adm-result ${result.kind}`}>{result.kind === "ok" ? <Check size={14} /> : <AlertTriangle size={14} />} {result.msg}</div>}
+</section>
+);
+}
 /* ══════════════ main page ══════════════ */
 
 const TABS: { id: Tab; label: string; short?: string; icon: React.ReactNode }[] = [
@@ -818,7 +1004,8 @@ const TABS: { id: Tab; label: string; short?: string; icon: React.ReactNode }[] 
 { id: "reports", label: "Reports", icon: <Flag size={17} /> },
 { id: "insights", label: "Insights", icon: <TrendingUp size={17} /> },
 { id: "system", label: "System", icon: <Settings size={17} /> },
-{ id: "pulse", label: "Platform Pulse", short: "Pulse", icon: <Activity size={17} /> }
+{ id: "pulse", label: "Platform Pulse", short: "Pulse", icon: <Activity size={17} /> },
+{ id: "challenges", label: "Challenges", short: "Challenges", icon: <Flame size={17} /> }
 ];
 
 /* ══════════════ portal overlay ══════════════ */
@@ -898,13 +1085,14 @@ function InsightsTab() {
             onCustomRange={(from, to) => { setCustomRange({ from, to }); setPreset("custom"); }}
           />
           <div className="adm-chips">
-            {([
-              { id: "growth", label: "Growth Overview" },
-              { id: "content", label: "Content Performance" },
-              { id: "acquisition", label: "Acquisition Channels" },
-              { id: "creators", label: "Creator Health" },
-              { id: "retention", label: "Retention & Loyalty" }
-            ] as const).map((tab) => (
+{([
+  { id: "growth", label: "Growth Overview" },
+  { id: "content", label: "Content Performance" },
+  { id: "finish", label: "Finish Rate" },
+  { id: "acquisition", label: "Acquisition Channels" },
+  { id: "creators", label: "Creator Health" },
+  { id: "retention", label: "Retention & Loyalty" }
+] as const).map((tab) => (
               <button 
                 key={tab.id} 
                 className={`adm-chip${dashboard === tab.id ? " on" : ""}`} 
@@ -928,18 +1116,18 @@ function InsightsTab() {
           {dashboard === "growth" && (
             <>
               <div className="adm-stats">
-                <StatTile icon={<Users size={14} />} label="Total Visitors" value={data.summary.unique_visitors.current} tone="var(--cyan)"
-                  delta={compare !== "none" && data.summary.unique_visitors.hasBaseline ? Math.round(data.summary.unique_visitors.changePct) : undefined}
-                  deltaLabel="% vs prev"
-                  foot={compare === "none" ? "unique browsers/devices" : data.summary.unique_visitors.hasBaseline ? `${fmt(data.summary.unique_visitors.previous)} prev period` : "no baseline in prev period"} />
-                <StatTile icon={<UserPlus size={14} />} label="New Visitors" value={data.summary.new_visitors.current} tone="var(--lime)"
-                  delta={compare !== "none" && data.summary.new_visitors.hasBaseline ? Math.round(data.summary.new_visitors.changePct) : undefined}
-                  deltaLabel="% vs prev"
-                  foot={compare === "none" ? "first-time visitors" : data.summary.new_visitors.hasBaseline ? `${fmt(data.summary.new_visitors.previous)} prev period` : "no baseline in prev period"} />
-                <StatTile icon={<TrendingUp size={14} />} label="Total Views" value={data.summary.total_views.current} tone="var(--violet)"
-                  delta={compare !== "none" && data.summary.total_views.hasBaseline ? Math.round(data.summary.total_views.changePct) : undefined}
-                  deltaLabel="% vs prev"
-                  foot={compare === "none" ? "track + profile pages" : data.summary.total_views.hasBaseline ? `${fmt(data.summary.total_views.previous)} prev period` : "no baseline in prev period"} />
+                <StatTile icon={<Users size={14} />} label="Total Visitors" value={data?.summary?.unique_visitors?.current ?? 0} tone="var(--cyan)"
+delta={compare !== "none" && data?.summary?.unique_visitors?.hasBaseline ? Math.round(data.summary.unique_visitors.changePct) : undefined}
+deltaLabel="% vs prev"
+foot={compare === "none" ? "unique browsers/devices" : data?.summary?.unique_visitors?.hasBaseline ? `${fmt(data.summary.unique_visitors.previous)} prev period` : "no baseline in prev period"} />
+<StatTile icon={<UserPlus size={14} />} label="New Visitors" value={data?.summary?.new_visitors?.current ?? 0} tone="var(--lime)"
+delta={compare !== "none" && data?.summary?.new_visitors?.hasBaseline ? Math.round(data.summary.new_visitors.changePct) : undefined}
+deltaLabel="% vs prev"
+foot={compare === "none" ? "first-time visitors" : data?.summary?.new_visitors?.hasBaseline ? `${fmt(data.summary.new_visitors.previous)} prev period` : "no baseline in prev period"} />
+<StatTile icon={<TrendingUp size={14} />} label="Total Views" value={data?.summary?.total_views?.current ?? 0} tone="var(--violet)"
+delta={compare !== "none" && data?.summary?.total_views?.hasBaseline ? Math.round(data.summary.total_views.changePct) : undefined}
+deltaLabel="% vs prev"
+foot={compare === "none" ? "track + profile pages" : data?.summary?.total_views?.hasBaseline ? `${fmt(data.summary.total_views.previous)} prev period` : "no baseline in prev period"} />
               </div>
               {/* ═══ DAILY TRAFFIC CHART ═══ */}
               <section className="adm-panel">
@@ -950,22 +1138,22 @@ function InsightsTab() {
 <DailyTrafficChart series={data.dailySeries ?? []} />
               </section>
 
-              {data.retention && (
-                <section className="adm-panel">
-                  <div className="adm-panel-head">
-                    <h2 className="adm-panel-title"><Activity size={16} /> Audience snapshot</h2>
-                    <span className="adm-panel-note">selected range vs rolling windows</span>
-                  </div>
-                  <div className="adm-stats adm-audience-stats">
-                    <div className="adm-mini-stat"><b>{fmt(data.retention.active_in_range ?? 0)}</b><em>Active in range</em></div>
-                    <div className="adm-mini-stat"><b>{fmt(data.retention.returning_in_range ?? 0)}</b><em>Returning in range</em></div>
-                    <div className="adm-mini-stat"><b>{Number(data.retention.return_rate_pct ?? 0).toFixed(1)}%</b><em>Return rate</em></div>
-                    <div className="adm-mini-stat"><b>{fmt(data.retention.dau)}</b><em>DAU · rolling 24h</em></div>
-                    <div className="adm-mini-stat"><b>{fmt(data.retention.wau)}</b><em>WAU · rolling 7d</em></div>
-                    <div className="adm-mini-stat"><b>{fmt(data.retention.mau)}</b><em>MAU · rolling 30d</em></div>
-                  </div>
-                </section>
-              )}
+{data?.retention && (
+<section className="adm-panel">
+<div className="adm-panel-head">
+<h2 className="adm-panel-title"><Activity size={16} /> Audience snapshot</h2>
+<span className="adm-panel-note">selected range vs rolling windows</span>
+</div>
+<div className="adm-stats adm-audience-stats">
+<div className="adm-mini-stat"><b>{fmt(data.retention.active_in_range ?? 0)}</b><em>Active in range</em></div>
+<div className="adm-mini-stat"><b>{fmt(data.retention.returning_in_range ?? 0)}</b><em>Returning in range</em></div>
+<div className="adm-mini-stat"><b>{Number(data.retention.return_rate_pct ?? 0).toFixed(1)}%</b><em>Return rate</em></div>
+<div className="adm-mini-stat"><b>{fmt(data.retention.dau ?? 0)}</b><em>DAU · rolling 24h</em></div>
+<div className="adm-mini-stat"><b>{fmt(data.retention.wau ?? 0)}</b><em>WAU · rolling 7d</em></div>
+<div className="adm-mini-stat"><b>{fmt(data.retention.mau ?? 0)}</b><em>MAU · rolling 30d</em></div>
+</div>
+</section>
+)}
             </>
           )}
 
@@ -976,14 +1164,14 @@ function InsightsTab() {
                 <h2 className="adm-panel-title"><Zap size={16} /> Top Growing Tracks</h2>
                 <span className="adm-panel-note">Decision: Double down on what converts</span>
               </div>
-              {data.topGrowing?.length === 0 ? (
-                <div className="adm-views-empty" style={{ padding: 20 }}>No track growth data yet.</div>
-              ) : (
-                <div className="adm-table-wrap" style={{ border: "none", background: "transparent" }}>
-                  <table className="adm-table adm-track-growth-table">
-                    <thead><tr><th>Track</th><th>Artist</th><th style={{ textAlign: "right" }}>Current Views</th><th style={{ textAlign: "right" }}>Previous</th><th style={{ textAlign: "right" }}>Growth</th></tr></thead>
-                    <tbody>
-                      {data.topGrowing.map((t: any) => {
+{!data?.topGrowing || data.topGrowing.length === 0 ? (
+<div className="adm-views-empty" style={{ padding: 20 }}>No track growth data yet.</div>
+) : (
+<div className="adm-table-wrap" style={{ border: "none", background: "transparent" }}>
+<table className="adm-table adm-track-growth-table">
+<thead><tr><th>Track</th><th>Artist</th><th style={{ textAlign: "right" }}>Current Views</th><th style={{ textAlign: "right" }}>Previous</th><th style={{ textAlign: "right" }}>Growth</th></tr></thead>
+<tbody>
+{data.topGrowing.map((t: any) => {
                         const isNew = t.growth_pct === null || t.growth_pct === undefined;
                         const g = isNew ? 0 : Number(t.growth_pct);
                         const tone = isNew ? "neutral" : g >= 50 ? "up" : g >= 0 ? "neutral" : "down";
@@ -1008,8 +1196,11 @@ function InsightsTab() {
             </section>
           )}
 
-          {/* ═══ DASHBOARD 3: ACQUISITION CHANNELS ═══ */}
-          {dashboard === "acquisition" && (
+{/* ═══ DASHBOARD 3: FINISH RATE ═══ */}
+{dashboard === "finish" && <FinishRateDashboard days={preset === "custom" && customRange ? undefined : presetToDays(preset)} />}
+
+{/* ═══ DASHBOARD 4: ACQUISITION CHANNELS ═══ */}
+{dashboard === "acquisition" && (
             <div className="adm-grid-2" style={{ gridTemplateColumns: "1fr 1fr" }}>
               <section className="adm-panel">
                 <div className="adm-panel-head">
@@ -1018,7 +1209,7 @@ function InsightsTab() {
                 </div>
                 <div className="adm-referrers">
                   {(() => {
-                    const all = (data.referrers ?? []) as any[];
+                    const all = (data?.referrers ?? []) as any[];
                     const grand = all.reduce((s, x) => s + Number(x.views || 0), 0);
                     const ext = all.filter((x) => !x.is_internal);
                     const internal = all.filter((x) => x.is_internal).reduce((s, x) => s + Number(x.views || 0), 0);
@@ -1066,8 +1257,8 @@ function InsightsTab() {
                     <span>Views</span>
                     <span>Visitors</span>
                   </div>
-                  {data.countries?.slice(0, 10).map((c: any) => {
-                    const total = data.countries.reduce((a: number, x: any) => a + x.views, 0);
+                  {data?.countries?.slice(0, 10).map((c: any) => {
+const total = (data?.countries ?? []).reduce((a: number, x: any) => a + x.views, 0);
                     const sharePct = total > 0 ? (c.views / total) * 100 : 0;
                     const fullName = countryName(c.country);
                     return (
@@ -1085,7 +1276,7 @@ function InsightsTab() {
             </div>
           )}
 
-          {/* ═══ DASHBOARD 4: CREATOR HEALTH ═══ */}
+          {/* ═══ DASHBOARD 5: CREATOR HEALTH ═══ */}
           {dashboard === "creators" && (
             <div className="adm-grid-2">
               <section className="adm-panel">
@@ -1095,13 +1286,13 @@ function InsightsTab() {
                 </div>
                 <div className="adm-stats" style={{ gridTemplateColumns: "1fr 1fr" }}>
                   <div className="adm-mini-stat" style={{ borderColor: "var(--ok)", background: "rgba(52,211,153,0.1)" }}>
-                    <b style={{ color: "var(--ok)" }}>{data.creatorHealth?.active_creators ?? 0}</b>
-                    <em>Active · posted in range</em>
-                  </div>
-                  <div className="adm-mini-stat" style={{ borderColor: "var(--red)", background: "rgba(251,113,133,0.1)" }}>
-                    <b style={{ color: "var(--red)" }}>{data.creatorHealth?.dormant_creators ?? 0}</b>
-                    <em>Dormant (Churn Risk)</em>
-                  </div>
+<b style={{ color: "var(--ok)" }}>{data?.creatorHealth?.active_creators ?? 0}</b>
+<em>Active · posted in range</em>
+</div>
+<div className="adm-mini-stat" style={{ borderColor: "var(--red)", background: "rgba(251,113,133,0.1)" }}>
+<b style={{ color: "var(--red)" }}>{data?.creatorHealth?.dormant_creators ?? 0}</b>
+<em>Dormant (Churn Risk)</em>
+</div>
                 </div>
               </section>
               <section className="adm-panel">
@@ -1110,7 +1301,7 @@ function InsightsTab() {
                   <span className="adm-panel-note">Decision: Reward & feature</span>
                 </div>
                 <div className="adm-lead">
-                  {data.creatorHealth?.top_creators?.slice(0, 5).map((c: any, i: number) => (
+                  {(data?.creatorHealth?.top_creators ?? []).slice(0, 5).map((c: any, i: number) => (
                     <div key={c.handle} className="adm-lead-row">
                       <span className={`adm-rank${i < 3 ? ` g${i + 1}` : ""}`}>{i + 1}</span>
                       <span className="adm-lead-txt">
@@ -1125,34 +1316,169 @@ function InsightsTab() {
             </div>
           )}
 
-          {/* ═══ DASHBOARD 5: RETENTION & LOYALTY ═══ */}
-          {dashboard === "retention" && data.retention && (
-            <section className="adm-panel">
-              <div className="adm-panel-head">
-                <h2 className="adm-panel-title"><Heart size={16} /> Retention & Loyalty</h2>
-                <span className="adm-panel-note">Decision: Build retention features if numbers are low</span>
-              </div>
-              <div className="adm-stats adm-retention-stats">
-                <div className="adm-mini-stat"><b>{fmt(data.retention.active_in_range ?? 0)}</b><em>Active in range</em></div>
-                <div className="adm-mini-stat"><b>{fmt(data.retention.returning_in_range ?? 0)}</b><em>Returning</em></div>
-                <div className="adm-mini-stat"><b>{Number(data.retention.return_rate_pct ?? 0).toFixed(1)}%</b><em>Return rate · range</em></div>
-                <div className="adm-mini-stat"><b>{fmt(data.retention.wau)}</b><em>WAU · rolling 7d</em></div>
-                <div className="adm-mini-stat"><b>{fmt(data.retention.mau)}</b><em>MAU · rolling 30d</em></div>
-              </div>
-              <div style={{ marginTop: 24, padding: 16, background: "var(--surf2)", borderRadius: 12, border: "1px solid var(--line)" }}>
-                <h4 style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>💡 Retention Insight</h4>
-                <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)", lineHeight: 1.6 }}>
-                  {(data.retention.active_in_range ?? 0) === 0
-                    ? "No visitors in this range yet. Widen the date range or drive traffic before reading retention."
-                    : Number(data.retention.return_rate_pct ?? 0) < 20
-                      ? `Only ${Number(data.retention.return_rate_pct ?? 0).toFixed(1)}% of visitors in this range had been seen before. Consider email digests, notifications, or creator challenges to bring people back.`
-                      : `${Number(data.retention.return_rate_pct ?? 0).toFixed(1)}% of visitors in this range are returning. Keep nurturing this community with fresh content and engagement features.`}
-                </p>
-              </div>
-            </section>
-          )}
+          {/* ═══ DASHBOARD 6: RETENTION & LOYALTY ═══ */}
+{dashboard === "retention" && data?.retention && (
+<section className="adm-panel">
+<div className="adm-panel-head">
+<h2 className="adm-panel-title"><Heart size={16} /> Retention & Loyalty</h2>
+<span className="adm-panel-note">Decision: Build retention features if numbers are low</span>
+</div>
+<div className="adm-stats adm-retention-stats">
+<div className="adm-mini-stat"><b>{fmt(data.retention.active_in_range ?? 0)}</b><em>Active in range</em></div>
+<div className="adm-mini-stat"><b>{fmt(data.retention.returning_in_range ?? 0)}</b><em>Returning</em></div>
+<div className="adm-mini-stat"><b>{Number(data.retention.return_rate_pct ?? 0).toFixed(1)}%</b><em>Return rate · range</em></div>
+<div className="adm-mini-stat"><b>{fmt(data.retention.wau ?? 0)}</b><em>WAU · rolling 7d</em></div>
+<div className="adm-mini-stat"><b>{fmt(data.retention.mau ?? 0)}</b><em>MAU · rolling 30d</em></div>
+</div>
+<div style={{ marginTop: 24, padding: 16, background: "var(--surf2)", borderRadius: 12, border: "1px solid var(--line)" }}>
+<h4 style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>💡 Retention Insight</h4>
+<p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)", lineHeight: 1.6 }}>
+{(data.retention.active_in_range ?? 0) === 0
+? "No visitors in this range yet. Widen the date range or drive traffic before reading retention."
+: Number(data.retention.return_rate_pct ?? 0) < 20
+? `Only ${Number(data.retention.return_rate_pct ?? 0).toFixed(1)}% of visitors in this range had been seen before. Consider email digests, notifications, or creator challenges to bring people back.`
+: `${Number(data.retention.return_rate_pct ?? 0).toFixed(1)}% of visitors in this range are returning. Keep nurturing this community with fresh content and engagement features.`}
+</p>
+</div>
+</section>
+)}
         </>
       ) : null}
+    </>
+  );
+}
+
+function ChallengesTab() {
+  const toast = useToast();
+  const [challenges, setChallenges] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState({
+    title: "", prompt: "", background: "",
+    startsAt: "", endsAt: "", status: "active"
+  });
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/admin/challenges", { cache: "no-store" });
+      const d = await res.json();
+      if (d?.ok) setChallenges(d.challenges ?? []);
+    } catch {}
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const create = async () => {
+    if (!form.title.trim() || !form.prompt.trim() || !form.startsAt || !form.endsAt) {
+      toast.push({ kind: "err", msg: "Title, prompt, start and end are required." });
+      return;
+    }
+    setCreating(true);
+    try {
+      const res = await fetch("/api/admin/challenges", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form)
+      });
+      const d = await res.json();
+      if (d?.ok) {
+        toast.push({ kind: "ok", msg: "Challenge created." });
+        setForm({ title: "", prompt: "", background: "", startsAt: "", endsAt: "", status: "active" });
+        void load();
+      } else toast.push({ kind: "err", msg: d?.error ?? "Failed." });
+    } catch { toast.push({ kind: "err", msg: "Network error." }); }
+    setCreating(false);
+  };
+
+  return (
+    <>
+      <div className="adm-head">
+        <div>
+          <h1 className="adm-h1">Weekly <span>challenges</span></h1>
+          <p className="adm-sub">Seed prompts that turn listeners into creators.</p>
+        </div>
+        <div className="adm-head-right">
+          <button className="adm-btn" onClick={load}><RefreshCw size={14} /> Refresh</button>
+        </div>
+      </div>
+
+      <section className="adm-panel" style={{ marginBottom: 20 }}>
+        <div className="adm-panel-head">
+          <h2 className="adm-panel-title"><Flame size={16} /> Create a challenge</h2>
+        </div>
+        <div className="adm-field">
+          <label className="adm-label">Title</label>
+          <input className="adm-input" value={form.title} maxLength={120}
+            onChange={(e) => setForm({ ...form, title: e.target.value })}
+            placeholder="Lo-fi Sunday · Cinematic 60 seconds" />
+        </div>
+        <div className="adm-field">
+          <label className="adm-label">Seed prompt</label>
+          <textarea className="adm-textarea" value={form.prompt} maxLength={1500}
+            onChange={(e) => setForm({ ...form, prompt: e.target.value })}
+            placeholder="The exact prompt every entrant should start from…" />
+        </div>
+        <div className="adm-field">
+          <label className="adm-label">Background (optional)</label>
+          <textarea className="adm-textarea" value={form.background} maxLength={800}
+            onChange={(e) => setForm({ ...form, background: e.target.value })}
+            placeholder="Why this prompt, what makes it interesting…" />
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+          <div className="adm-field">
+            <label className="adm-label">Starts</label>
+            <input type="datetime-local" className="adm-input" value={form.startsAt}
+              onChange={(e) => setForm({ ...form, startsAt: e.target.value })} />
+          </div>
+          <div className="adm-field">
+            <label className="adm-label">Ends</label>
+            <input type="datetime-local" className="adm-input" value={form.endsAt}
+              onChange={(e) => setForm({ ...form, endsAt: e.target.value })} />
+          </div>
+          <div className="adm-field">
+            <label className="adm-label">Status</label>
+            <select className="adm-select" style={{ width: "100%", height: 40 }}
+              value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+              <option value="draft">Draft</option>
+              <option value="active">Active</option>
+              <option value="ended">Ended</option>
+            </select>
+          </div>
+        </div>
+        <button className="adm-btn primary" onClick={create} disabled={creating}>
+          {creating ? <Loader2 size={14} className="adm-spin" /> : <Plus size={14} />} Create challenge
+        </button>
+      </section>
+
+      <section className="adm-panel">
+        <div className="adm-panel-head">
+          <h2 className="adm-panel-title"><Clock size={16} /> All challenges</h2>
+          <span className="adm-panel-note">{challenges.length}</span>
+        </div>
+        {loading ? <SkelRows n={4} /> : challenges.length === 0 ? (
+          <Empty icon={<Flame size={24} />} title="No challenges yet" body="Create the first one above to kick off the ritual." />
+        ) : (
+          <div className="adm-table-wrap">
+            <table className="adm-table">
+              <thead><tr><th>Title</th><th>Status</th><th>Window</th><th style={{ textAlign: "right" }}>Entries</th></tr></thead>
+              <tbody>
+                {challenges.map((c) => (
+                  <tr key={c.id}>
+                    <td><strong>{c.title}</strong><br /><em style={{ color: "var(--faint)", fontSize: 11 }}>{c.prompt.slice(0, 80)}{c.prompt.length > 80 ? "…" : ""}</em></td>
+                    <td><Pill kind={c.status === "active" ? "live" : c.status === "ended" ? "deleted" : "hidden"}>{c.status}</Pill></td>
+                    <td style={{ fontSize: 12, color: "var(--muted)" }}>
+                      {new Date(c.starts_at).toLocaleDateString()} → {new Date(c.ends_at).toLocaleDateString()}
+                    </td>
+                    <td className="adm-td-num">{c.entry_count ?? 0}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </>
   );
 }
@@ -1274,9 +1600,9 @@ function PulseChart({ gid, days, values, prevValues, prevDays, tone, compare, un
         {compare && prevValues.length > 0 && <span><i className="pp-ghost" />Previous period</span>}
       </div>
       <div className="adm-line-body">
-        <div className="adm-line-yaxis">
-          {yTicks.map((v, i) => <span key={i}>{fmtTick(v)}</span>)}
-        </div>
+<div className="adm-line-yaxis">
+  {yTicks.map((v, i) => <span key={i}>{fmtTick(v)}</span>)}
+</div>
         <div className="adm-line-plot pp-plot" ref={plotRef} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
           <svg className="adm-line-svg" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
             <defs>
@@ -1605,15 +1931,13 @@ function DailyTrafficChart({ series }: { series: { day: string; views: number; v
     );
   }
 
-  const W = 1000, H = 240;
-  const rawMax = Math.max(...series.map((d) => Math.max(d.views, d.visitors)), 1);
-  const mag = Math.pow(10, Math.floor(Math.log10(rawMax)));
-  const max = Math.max(Math.ceil(rawMax / mag) * mag, 4);
-
-  const xAt = (i: number) => (i / Math.max(series.length - 1, 1)) * W;
-  const yAt = (v: number) => H - (v / max) * H;
-
-  const line = (key: "views" | "visitors") => {
+const W = 1000, H = 240;
+const rawMax = Math.max(...series.map((d) => Math.max(d.views, d.visitors)), 1);
+const mag = Math.pow(10, Math.floor(Math.log10(rawMax)));
+const max = Math.max(Math.ceil(rawMax / mag) * mag, 4);
+const xAt = (i: number) => (i / Math.max(series.length - 1, 1)) * W;
+const yAt = (v: number) => H - (v / max) * H;
+const line = (key: "views" | "visitors") => {
     const pts = series.map((d, i) => [xAt(i), yAt(d[key])] as const);
     if (pts.length === 1) return `M ${pts[0][0]} ${pts[0][1]}`;
     let path = `M ${pts[0][0]} ${pts[0][1]}`;
@@ -1627,10 +1951,10 @@ function DailyTrafficChart({ series }: { series: { day: string; views: number; v
   const viewsLine = line("views");
   const visitorsLine = line("visitors");
 
-  const area = (path: string) => `${path} L ${W} ${H} L 0 ${H} Z`;
-  const yTicks = [1, 0.75, 0.5, 0.25, 0].map((t) => Math.round(t * max));
+const area = (path: string) => `${path} L ${W} ${H} L 0 ${H} Z`;
+const yTicks = [1, 0.75, 0.5, 0.25, 0].map((t) => Math.round(t * max));
 
-  const labelIdx: number[] = [];
+const labelIdx: number[] = [];
   const wanted = Math.min(6, series.length);
   for (let k = 0; k < wanted; k++) labelIdx.push(Math.round((k / Math.max(wanted - 1, 1)) * (series.length - 1)));
   const xLabels = [...new Set(labelIdx)].map((i) => ({
@@ -2092,7 +2416,7 @@ export default function AdminConsole() {
       const el = document.activeElement;
       const typing = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
       if (e.key === "/" && !typing) { e.preventDefault(); searchRef.current?.focus(); }
-      if (!typing && !e.metaKey && !e.ctrlKey && /^[1-7]$/.test(e.key)) setTab(TABS[Number(e.key) - 1].id);
+      if (!typing && !e.metaKey && !e.ctrlKey && /^[1-8]$/.test(e.key)) setTab(TABS[Number(e.key) - 1].id);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -2559,15 +2883,15 @@ export default function AdminConsole() {
             <div className="adm-head">
               <div>
                 <h1 className="adm-h1">Creator <span>roster</span></h1>
-                <p className="adm-sub">Every account, their catalog, and their standing. Click a row for the full drill-down.</p>
-              </div>
-              <div className="adm-head-right">
-                <button className="adm-btn" onClick={() => setTab("overview")}><ArrowLeft size={14} /> Back to overview</button>
+<p className="adm-sub">Every account, their catalog, and their standing. Click a row for the full drill-down.</p>
+</div>
+<div className="adm-head-right">
+<button className="adm-btn" onClick={() => setTab("overview")}><ArrowLeft size={14} /> Back to overview</button>
                 <ViewsMenu tab="creators" current={{ q: cQ, filter: cFilter, sort: cSort }} onApply={applyView} />
                 <button className="adm-btn" onClick={() => loadCreators()} disabled={cLoading}><RefreshCw size={14} className={cLoading ? "adm-spin" : ""} /> Refresh</button>
               </div>
             </div>
-
+          
             <div className="adm-toolbar">
               <div className="adm-chips">
                 {[
@@ -2661,7 +2985,7 @@ export default function AdminConsole() {
           </>
         )}
 
-        {/* ═══ TRACKS ═══ */}
+{/* ═══ TRACKS ═══ */}
         {tab === "tracks" && (
           <>
             <div className="adm-head">
@@ -2794,11 +3118,13 @@ export default function AdminConsole() {
         {tab === "insights" && <InsightsTab />}
 
 {/* ═══ SYSTEM ═══ */}
-{tab === "system" && <SystemTab onBack={() => setTab("overview")} />}
+{tab === "system" && (<><SystemTab onBack={() => setTab("overview")} /><DigestPanel /></>)}
 
 {/* ═══ PLATFORM PULSE ═══ */}
 {tab === "pulse" && <PlatformPulseTab />}
-      </main>
+{/* ═══ CHALLENGES ═══ */}
+{tab === "challenges" && <ChallengesTab />}
+</main>
 
 <nav className="adm-tabs-mobile" aria-label="Console sections">
 {TABS.map((t) => (

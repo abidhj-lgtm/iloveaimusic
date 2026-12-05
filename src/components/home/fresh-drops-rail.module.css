@@ -1,0 +1,123 @@
+.railWrap {
+  padding: 0 0 24px;
+  margin-bottom: 8px;
+}
+.railTitle {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #f3eeff;
+  margin: 0 0 16px;
+}
+.rail {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  padding-bottom: 8px;
+}
+.rail::-webkit-scrollbar { display: none; }
+.card {
+  flex: 0 0 240px;
+  scroll-snap-align: start;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 14px;
+  overflow: hidden;
+  text-decoration: none;
+  color: inherit;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.4);
+  border-color: rgba(139, 92, 246, 0.3);
+}
+.coverWrap {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+}
+.coverWrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.3s ease;
+}
+.card:hover .coverWrap img {
+  transform: scale(1.05);
+}
+.playFab {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: all 0.2s ease;
+}
+.card:hover .playFab {
+  opacity: 1;
+  transform: translateY(0);
+}
+/* Override PlayButton default sizing to fit perfectly in the FAB */
+.playFab button {
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
+  min-height: 36px !important;
+  border-radius: 50% !important;
+  background: linear-gradient(135deg, #8b5cf6, #ec4899) !important;
+  box-shadow: 0 4px 12px rgba(236, 72, 153, 0.4) !important;
+}
+.playFab button:hover {
+  transform: scale(1.08) !important;
+  box-shadow: 0 6px 16px rgba(236, 72, 153, 0.6) !important;
+}
+.meta {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.title {
+  font-size: 14px;
+  font-weight: 750;
+  color: #f3eeff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.artist {
+  font-size: 12px;
+  font-weight: 600;
+  color: #a99ec9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.badges {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+.source, .duration {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #7a6f9c;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.prompt {
+  font-size: 11px;
+  color: #7a6f9c;
+  margin-top: 4px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.4;
+}
