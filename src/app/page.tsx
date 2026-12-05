@@ -1,18 +1,13 @@
-import { Suspense } from "react";
-import StageSection from "@/components/home/stage-section";
-import HomeClient from "@/components/home/home-client";
-import HomeSections from "@/components/home/home-sections";
+import { HomeClient } from "@/components/home/home-client";
+import { getHomeData } from "@/server/home-data";
 
-export default function HomePage() {
-  return (
-    <>
-<StageSection />
-<Suspense fallback={null}>
-  <HomeClient />
-</Suspense>
-<Suspense fallback={null}>
-  <HomeSections />
-</Suspense>
-    </>
-  );
+// Force dynamic rendering to prevent build-time Supabase fetch failures
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+export default async function HomePage() {
+  // Fetch data on the server. No "Loading catalog" flash.
+  const data = await getHomeData();
+  
+  return <HomeClient initialData={data} />;
 }

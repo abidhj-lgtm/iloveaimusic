@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AtSign, Lock, Eye, EyeOff, User, ArrowRight, Sparkles, ShieldCheck } from "lucide-react";
@@ -34,7 +34,7 @@ export function AuthShell({ children, headline, sub, accent = "brand" }: {
   );
 }
 
-export default function SignupPage() {
+function SignupContent() {
   const { signup, googleEnabled } = useStore();
   const toast = useToast();
   const router = useRouter();
@@ -142,5 +142,13 @@ export default function SignupPage() {
         </p>
       </form>
     </AuthShell>
+  );
+}
+
+export default function SignupPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center">Loading signup...</div>}>
+      <SignupContent />
+    </Suspense>
   );
 }

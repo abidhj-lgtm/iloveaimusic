@@ -9,37 +9,42 @@ const cache = new Map<string, PlayerTrack>();
 
 export function normalizeSource(src: unknown, preset?: unknown, youtubeId?: string | null, hasAudio?: boolean): PlayerSource {
   if (src === "youtube" || (!src && youtubeId)) return "youtube";
-  // A real audio file always wins — a preset tag must not hijack it to synth.
   if (hasAudio) return "upload";
   if (src === "synth" || preset) return "synth";
   return "upload";
 }
 
-/** Map any catalog-shaped object into the player's track shape. */
-export function toPlayerTrack(t: Record<string, any>, artist?: { name?: string; handle?: string } | null): PlayerTrack {
-  const rawUrl = t?.audioUrl ?? t?.audio_url ?? t?.audioPath ?? t?.audio_path ?? t?.url ?? t?.file_url ?? null;
-  
-  let audioUrl = rawUrl;
-  if (rawUrl && typeof rawUrl === 'string' && !rawUrl.startsWith('http') && !rawUrl.startsWith('blob:')) {
-    // Supabase Storage path — build the public object URL
-    const storageBase = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
-    const bucket = process.env.NEXT_PUBLIC_AUDIO_BUCKET ?? "audio-originals";
-    const cleanPath = rawUrl.replace(/^\/+/, "");
-    audioUrl = `${storageBase}/storage/v1/object/public/${bucket}/${cleanPath}`;
+/** Turn any audio reference into a URL the <audio> element can play. */
+function resolveAudioUrl(t: Record<string, any>): string | null {
+  // 1. audioKey — the app's own media proxy URL (already correct, private-bucket safe)
+  const key = t?.audioKey ?? t?.audio_key ?? null;
+  if (typeof key === "string" && key) return key;
+
+  // 2. Explicit URL fields
+  const raw = t?.audioUrl ?? t?.audio_url ?? t?.url ?? t?.file_url ?? null;
+  if (typeof raw === "string" && raw) {
+    if (raw.startsWith("http") || raw.startsWith("blob:") || raw.startsWith("/")) return raw;
+    return `/api/media/audio/${encodeURIComponent(raw)}`;
   }
 
-  const source = normalizeSource(t?.source, t?.preset, t?.youtubeId ?? null);
-  
-  // DEV WARNING: Catch missing audio for uploads
-  if (process.env.NODE_ENV === 'development' && source === 'upload' && !audioUrl) {
-    console.warn(`[Player] Track "${t?.title}" (ID: ${t?.id}) is an upload but has NO audioUrl. Fields checked:`, {
-      audioUrl: t?.audioUrl,
-      audio_url: t?.audio_url,
-      audioPath: t?.audioPath,
-      audio_path: t?.audio_path,
-      url: t?.url,
-      file_url: t?.file_url
-    });
+  // 3. Raw storage path from a DB row → route through the same proxy
+  const p = t?.audioPath ?? t?.audio_path ?? null;
+  if (typeof p === "string" && p) {
+    if (p.startsWith("http") || p.startsWith("/")) return p;
+    return `/api/media/audio/${encodeURIComponent(p)}`;
+  }
+
+  return null;
+}
+
+/** Map any catalog-shaped object into the player's track shape. */
+export function toPlayerTrack(t: Record<string, any>, artist?: { name?: string; handle?: string } | null): PlayerTrack {
+  const audioUrl = resolveAudioUrl(t);
+  const youtubeId = t?.youtubeId ?? t?.youtube_id ?? null;
+  const source = normalizeSource(t?.source, t?.preset, youtubeId, !!audioUrl);
+
+  if (process.env.NODE_ENV === "development" && source === "upload" && !audioUrl) {
+    console.warn(`[Player] "${t?.title}" (${t?.id}) has no playable audio reference.`);
   }
 
   return {
@@ -47,10 +52,10 @@ export function toPlayerTrack(t: Record<string, any>, artist?: { name?: string; 
     title: String(t?.title ?? "Untitled"),
     artist: String(artist?.name ?? t?.artistName ?? "Unknown artist"),
     handle: String(artist?.handle ?? t?.artistHandle ?? "unknown"),
-    coverSeed: String(t?.coverSeed ?? t?.id ?? "seed"),
-    coverPalette: Number(t?.coverPalette ?? 0),
-    source: normalizeSource(t?.source, t?.preset, t?.youtubeId ?? t?.youtube_id ?? null, !!audioUrl),
-    youtubeId: t?.youtubeId ?? t?.youtube_id ?? null,
+    coverSeed: String(t?.coverSeed ?? t?.cover_seed ?? t?.id ?? "seed"),
+    coverPalette: Number(t?.coverPalette ?? t?.cover_palette ?? 0),
+    source,
+    youtubeId,
     audioUrl,
     duration: t?.duration == null ? null : Number(t.duration),
     lyrics: t?.lyrics ?? "",

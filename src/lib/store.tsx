@@ -268,8 +268,21 @@ async function uploadLocalBlob(
   }
 }
 
+const defaultState: State = {
+  tracks: [],
+  users: [],
+  comments: [],
+  likes: [],
+  saves: [],
+  follows: [],
+  prefs: { muted: false, volume: 0.85, repeatOne: false },
+  sessionUserId: null,
+  mail: []
+};
+
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<State | null>(null);
+  // Initialize with empty state immediately to bypass "Loading catalog" splash screen
+  const [state, setState] = useState<State>(defaultState);
   const [bootNote, setBootNote] = useState<string | undefined>();
   const [syncing, setSyncing] = useState(false);
   const [meta, setMeta] = useState<{ mode: "local" | "supabase"; mail: "dev" | "resend"; google: boolean }>({ mode: "local", mail: "dev", google: false });
@@ -287,12 +300,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (res.ok) setNotificationCount(res.unread ?? 0);
     } catch { /* ignore */ }
   }, [state, meta.mode]);
-
-  useEffect(() => {
-    void refreshNotifications();
-    const iv = setInterval(refreshNotifications, 30000);
-    return () => clearInterval(iv);
-  }, [refreshNotifications]);
 
   const push = useCallback((t: Omit<ToastItem, "id">) => {
     const id = uid();
@@ -348,90 +355,100 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let alive = true;
     (async () => {
-      let prefs: Prefs = { muted: false, volume: 0.85, repeatOne: false };
-      let legacy: State | null = null;
       try {
-        const raw = localStorage.getItem(KEY);
-        if (raw) prefs = { ...prefs, ...(JSON.parse(raw).prefs ?? {}) };
-        for (const k of LEGACY_KEYS) {
-          const old = localStorage.getItem(k);
-          if (old) { const parsed = JSON.parse(old) as State; if (parsed?.tracks?.length) { legacy = parsed; break; } }
-        }
-      } catch { /* ignore */ }
-
-      const seeded = await buildSeed();
-      if (!alive) return;
-      setBootNote("Loading the catalog…");
-
-      const boot = await api("/api/auth/bootstrap");
-      if (!alive) return;
-      if (!boot.ok) {
-        setState({ ...seeded, prefs, users: mergeUsers([]), sessionUserId: null, mail: [] });
-        push({ kind: "err", msg: boot.error ?? "Server unavailable. Browsing works; posting is disabled." });
-        return;
-      }
-      setMeta({ mode: boot.mode, mail: boot.mailMode, google: boot.googleEnabled });
-      const bundles = await fetchAllTracks();
-      if (!alive) return;
-
-      const base: State = {
-        ...seeded, prefs,
-        users: mergeUsers(((boot.profiles ?? []) as ServerUser[]).map(toUser)),
-        sessionUserId: boot.user?.id ?? null,
-        mail: (boot.devInbox ?? []) as DevMail[]
-      };
-      setState(bundles.length
-        ? applyBundles(base, bundles, { liked: boot.liked ?? [], saved: boot.saved ?? [], following: boot.following ?? [] }, boot.user?.id ?? null)
-        : base);
-
-      // One-time offer to lift the old browser studio onto the server.
-      const already = localStorage.getItem(MIGRATED_FLAG);
-      const own = legacy?.tracks.filter((t) => t.userId === legacy?.sessionUserId || t.userId === "u-aria") ?? [];
-      if (boot.user && !already && own.length > 0) {
-        push({
-          kind: "info",
-          msg: `Found ${own.length} track${own.length === 1 ? "" : "s"} in your old browser studio.`,
-          action: {
-            label: "Move to server",
-            fn: () => {
-              void (async () => {
-                setSyncing(true);
-                const payload: any[] = [];
-                for (const t of own) {
-                  let audioPath: string | undefined;
-                  let coverPath: string | undefined;
-                  if (t.audioKey && !t.preset) {
-                    const up = await uploadLocalBlob("audio", t.audioKey);
-                    audioPath = up?.path;
-                  }
-                  if (t.thumbKey) {
-                    const up = await uploadLocalBlob("cover", t.thumbKey);
-                    coverPath = up?.path;
-                  }
-                  if (t.source === "upload" && !t.preset && !audioPath) continue;
-                  payload.push({
-                    localId: t.id, title: t.title, source: t.source, youtubeId: t.youtubeId,
-                    live: t.live, preset: t.preset, audioPath, coverPath,
-                    coverSeed: t.coverSeed, coverPalette: t.coverPalette,
-                    background: t.background, stylePrompt: t.stylePrompt, lyrics: t.lyrics,
-                    instrumental: t.instrumental, duration: t.duration,
-                    rightsAttested: true, createdAt: t.createdAt
-                  });
-                }
-                const comments = (legacy?.comments ?? [])
-                  .filter((c) => payload.some((p) => p.localId === c.trackId))
-                  .map((c) => ({ trackLocalId: c.trackId, text: c.text, createdAt: c.createdAt }));
-                const res = await api("/api/studio/import", { method: "POST", body: JSON.stringify({ tracks: payload, comments }) });
-                setSyncing(false);
-                localStorage.setItem(MIGRATED_FLAG, "1");
-                if (res.ok) {
-                  push({ kind: "ok", msg: `${res.imported} track${res.imported === 1 ? "" : "s"} moved to your account.` });
-                  await refreshContent();
-                } else push({ kind: "err", msg: res.error ?? "Import failed." });
-              })();
-            }
+        let prefs: Prefs = { muted: false, volume: 0.85, repeatOne: false };
+        let legacy: State | null = null;
+        try {
+          const raw = localStorage.getItem(KEY);
+          if (raw) prefs = { ...prefs, ...(JSON.parse(raw).prefs ?? {}) };
+          for (const k of LEGACY_KEYS) {
+            const old = localStorage.getItem(k);
+            if (old) { const parsed = JSON.parse(old) as State; if (parsed?.tracks?.length) { legacy = parsed; break; } }
           }
-        });
+        } catch { /* ignore */ }
+
+        const seeded = await Promise.resolve(buildSeed()).catch(() => ({ tracks: [], users: [], comments: [], likes: [], saves: [], follows: [], prefs }));
+        if (!alive) return;
+        
+        const boot = await api("/api/auth/bootstrap").catch((e) => ({ ok: false, error: String(e) }));
+        if (!alive) return;
+        
+        if (!boot.ok) {
+          console.warn("[Store] Auth bootstrap failed:", boot.error);
+          setState({ ...seeded, prefs, users: mergeUsers([]), sessionUserId: null, mail: [] });
+          push({ kind: "err", msg: boot.error ?? "Server unavailable. Browsing works; posting is disabled." });
+          return;
+        }
+        
+        setMeta({ mode: boot.mode, mail: boot.mailMode, google: boot.googleEnabled });
+        const bundles = await fetchAllTracks().catch(() => []);
+        if (!alive) return;
+
+        const base: State = {
+          ...seeded, prefs,
+          users: mergeUsers(((boot.profiles ?? []) as ServerUser[]).map(toUser)),
+          sessionUserId: boot.user?.id ?? null,
+          mail: (boot.devInbox ?? []) as DevMail[]
+        };
+        setState(bundles.length
+          ? applyBundles(base, bundles, { liked: boot.liked ?? [], saved: boot.saved ?? [], following: boot.following ?? [] }, boot.user?.id ?? null)
+          : base);
+
+        // One-time offer to lift the old browser studio onto the server.
+        const already = localStorage.getItem(MIGRATED_FLAG);
+        const own = legacy?.tracks.filter((t) => t.userId === legacy?.sessionUserId || t.userId === "u-aria") ?? [];
+        if (boot.user && !already && own.length > 0) {
+          push({
+            kind: "info",
+            msg: `Found ${own.length} track${own.length === 1 ? "" : "s"} in your old browser studio.`,
+            action: {
+              label: "Move to server",
+              fn: () => {
+                void (async () => {
+                  setSyncing(true);
+                  const payload: any[] = [];
+                  for (const t of own) {
+                    let audioPath: string | undefined;
+                    let coverPath: string | undefined;
+                    if (t.audioKey && !t.preset) {
+                      const up = await uploadLocalBlob("audio", t.audioKey);
+                      audioPath = up?.path;
+                    }
+                    if (t.thumbKey) {
+                      const up = await uploadLocalBlob("cover", t.thumbKey);
+                      coverPath = up?.path;
+                    }
+                    if (t.source === "upload" && !t.preset && !audioPath) continue;
+                    payload.push({
+                      localId: t.id, title: t.title, source: t.source, youtubeId: t.youtubeId,
+                      live: t.live, preset: t.preset, audioPath, coverPath,
+                      coverSeed: t.coverSeed, coverPalette: t.coverPalette,
+                      background: t.background, stylePrompt: t.stylePrompt, lyrics: t.lyrics,
+                      instrumental: t.instrumental, duration: t.duration,
+                      rightsAttested: true, createdAt: t.createdAt
+                    });
+                  }
+                  const comments = (legacy?.comments ?? [])
+                    .filter((c) => payload.some((p) => p.localId === c.trackId))
+                    .map((c) => ({ trackLocalId: c.trackId, text: c.text, createdAt: c.createdAt }));
+                  const res = await api("/api/studio/import", { method: "POST", body: JSON.stringify({ tracks: payload, comments }) });
+                  setSyncing(false);
+                  localStorage.setItem(MIGRATED_FLAG, "1");
+                  if (res.ok) {
+                    push({ kind: "ok", msg: `${res.imported} track${res.imported === 1 ? "" : "s"} moved to your account.` });
+                    await refreshContent();
+                  } else push({ kind: "err", msg: res.error ?? "Import failed." });
+                })();
+              }
+            }
+          });
+        }
+      } catch (err) {
+        console.error("[Store] Fatal boot error:", err);
+        if (alive) {
+          setState(defaultState);
+          push({ kind: "err", msg: "Failed to initialize app. Check console for details." });
+        }
       }
     })();
     return () => { alive = false; };
@@ -447,8 +464,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [refreshAuth]);
-
-  if (!state) return <StoreContext.Provider value={null as any}><BootSplash note={bootNote} /></StoreContext.Provider>;
 
   const s = state;
   const currentUser = s.users.find((u) => u.id === s.sessionUserId) ?? null;

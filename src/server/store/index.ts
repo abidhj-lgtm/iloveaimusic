@@ -5,9 +5,20 @@ import { createSupabaseRepo } from "./supabase";
 import type { Repo, ProfileRow, TrackRow, CommentRow } from "./types";
 
 let repo: Repo | null = null;
+let modeLogged = false;
 export function getRepo(): Repo {
   assertProductionConfig();
-  if (!repo) repo = DB_MODE === "supabase" ? createSupabaseRepo() : createLocalRepo();
+  if (!repo) {
+    repo = DB_MODE === "supabase" ? createSupabaseRepo() : createLocalRepo();
+    if (!modeLogged) {
+      modeLogged = true;
+      if (DB_MODE === "supabase") {
+        console.log("[store] mode: supabase");
+      } else {
+        console.warn("[store] mode: LOCAL JSON (.data) — Supabase env vars missing. Pages will show seed data!");
+      }
+    }
+  }
   return repo;
 }
 

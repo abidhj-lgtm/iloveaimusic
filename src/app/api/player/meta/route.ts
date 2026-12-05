@@ -23,13 +23,12 @@ export async function GET(req: NextRequest) {
       const source = t.source === "youtube" ? "youtube" : t.preset ? "synth" : "upload";
       // Aggressively hunt for the audio URL
       // Build the audio URL — Supabase Storage paths become public object URLs
-      const rawUrl = t.audioUrl ?? t.audio_url ?? t.audio_path ?? t.audioPath ?? t.url ?? t.file_url ?? null;
-      let audioUrl = rawUrl;
-      if (rawUrl && typeof rawUrl === 'string' && !rawUrl.startsWith('http') && !rawUrl.startsWith('blob:')) {
-        const storageBase = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
-        const bucket = process.env.NEXT_PUBLIC_AUDIO_BUCKET ?? "audio-originals";
-        const cleanPath = rawUrl.replace(/^\/+/, "");
-        audioUrl = `${storageBase}/storage/v1/object/public/${bucket}/${cleanPath}`;
+      const rawUrl = t.audioKey ?? t.audioUrl ?? t.audio_url ?? t.audio_path ?? t.audioPath ?? null;
+      let audioUrl: string | null = null;
+      if (typeof rawUrl === "string" && rawUrl) {
+        audioUrl = rawUrl.startsWith("http") || rawUrl.startsWith("/")
+          ? rawUrl
+          : `/api/media/audio/${encodeURIComponent(rawUrl)}`;
       }
       
       tracks.push({

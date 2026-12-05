@@ -50,7 +50,7 @@ export const dynamicParams = true;
 export const revalidate = 30; // ISR: Cache for 30s, then stale-while-revalidate
 
 export function generateStaticParams() {
-  return CATALOG_TRACKS.map((t) => ({ id: t.id }));
+  return [];
 }
 
 async function load(publicId: string): Promise<{ track: Track; artist: User; likeCount: number } | null> {
