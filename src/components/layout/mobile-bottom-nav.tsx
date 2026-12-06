@@ -19,18 +19,19 @@ export function MobileBottomNav() {
       className="mobile-bottom-nav"
       style={{
         position: "fixed",
-        bottom: 0,
-        left: 0,
-        right: 0,
+        bottom: "0px",
+        left: "0px",
+        right: "0px",
         height: "64px",
-        background: "rgba(6, 4, 13, 0.95)",
+        backgroundColor: "rgba(6, 4, 13, 0.95)",
         backdropFilter: "blur(12px)",
         borderTop: "1px solid rgba(255,255,255,0.08)",
         display: "flex",
-        justifyContent: "space-around",
+        justifyContent: "center", // Centers the group of icons together
         alignItems: "center",
-        zIndex: 40, // Below the player dock (z-50), above content (z-10)
-        paddingBottom: "env(safe-area-inset-bottom)", // iOS home indicator safe area
+        gap: "72px", // Controls the horizontal space BETWEEN the icons
+        zIndex: 40,
+        paddingBottom: "env(safe-area-inset-bottom)",
       }}
     >
       {TABS.map((tab) => {
@@ -44,7 +45,8 @@ export function MobileBottomNav() {
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
-              gap: "4px",
+              justifyContent: "center",
+              gap: "2px", // Vertical gap between the icon and its text label
               textDecoration: "none",
               color: isActive ? "#fff" : "rgba(255,255,255,0.5)",
               fontSize: "10px",

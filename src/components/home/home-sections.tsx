@@ -210,12 +210,16 @@ function TrackCard({ track }: { track: HomeTrack }) {
           </button>
         </div>
       </Link>
-      <div style={{ marginTop: "12px" }}>
-        <Link href={`/track/${track.id}`} style={{ textDecoration: "none", color: "inherit" }}>
-          <div style={{ fontWeight: 750, fontSize: "13.5px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: "#f3eeff" }}>{track.title || "Untitled"}</div>
+      <div style={{ marginTop: "12px", minWidth: "0", maxWidth: "100%", overflow: "hidden" }}>
+        <Link href={`/track/${track.id}`} style={{ textDecoration: "none", color: "inherit", display: "block", overflow: "hidden" }}>
+          <div style={{ fontWeight: 750, fontSize: "13.5px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: "#f3eeff", width: "100%" }}>
+            {track.title || "Untitled"}
+          </div>
         </Link>
-        <Link href={`/profile/${track.artistHandle || "unknown"}`} style={{ textDecoration: "none", color: "inherit" }}>
-          <div style={{ fontSize: "11.5px", fontWeight: 600, color: "#a99ec9", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: "4px" }}>{track.artistName || "Unknown artist"}</div>
+        <Link href={`/profile/${track.artistHandle || "unknown"}`} style={{ textDecoration: "none", color: "inherit", display: "block", marginTop: "4px", overflow: "hidden" }}>
+          <div style={{ fontSize: "11.5px", fontWeight: 600, color: "#a99ec9", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", width: "100%" }}>
+            {track.artistName || "Unknown artist"}
+          </div>
         </Link>
       </div>
     </div>
@@ -257,9 +261,13 @@ function QuickPickRow({ track, index }: { track: HomeTrack; index: number }) {
           <Play size={16} fill="#fff" />
         </button>
       </div>
-      <Link href={`/track/${track.id}`} style={{ flex: 1, minWidth: 0, textDecoration: "none", color: "inherit" }}>
-        <div style={{ fontWeight: 750, fontSize: "13.5px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: "#f3eeff" }}>{track.title || "Untitled"}</div>
-        <div style={{ fontSize: "11.5px", fontWeight: 600, color: "#7a6f9c", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{track.artistName || "Unknown artist"}</div>
+      <Link href={`/track/${track.id}`} style={{ flex: 1, minWidth: 0, textDecoration: "none", color: "inherit", display: "flex", flexDirection: "column", gap: "2px" }}>
+        <div style={{ fontWeight: 750, fontSize: "13.5px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: "#f3eeff" }}>
+          {track.title || "Untitled"}
+        </div>
+        <div style={{ fontSize: "11.5px", fontWeight: 600, color: "#7a6f9c", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          {track.artistName || "Unknown artist"}
+        </div>
       </Link>
       <div style={{ fontSize: "11px", color: "#7a6f9c", fontVariantNumeric: "tabular-nums", flexShrink: 0, fontWeight: 800 }}>
         {durationStr}

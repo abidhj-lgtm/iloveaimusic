@@ -150,18 +150,80 @@ export function TrackCoverIsland({ trackId }: { trackId: string }) {
 
 export function TrackEmbed({ trackId, youtubeId }: { trackId: string; youtubeId: string }) {
   const player = usePlayer();
-  const ref = useRef<HTMLIFrameElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const ytPlayerRef = useRef<any>(null);
+  const hasCountedRef = useRef(false);
+  
   const active = player.track?.id === trackId && player.playing;
+
   useEffect(() => {
-    if (active && ref.current?.contentWindow) {
-      try { ref.current.contentWindow.postMessage('{"event":"command","func":"pauseVideo","args":""}', "*"); } catch { /* ignore */ }
+    if (typeof window === "undefined") return;
+    const w = window as any;
+    
+    const initPlayer = () => {
+      if (!containerRef.current || ytPlayerRef.current) return;
+      
+      ytPlayerRef.current = new w.YT.Player(containerRef.current, {
+        videoId: youtubeId,
+        playerVars: { 
+          playsinline: 1, 
+          controls: 1, 
+          rel: 0, 
+          modestbranding: 1 
+        },
+        events: {
+          onStateChange: (event: any) => {
+            // YT.PlayerState.PLAYING is 1
+            if (event.data === 1 && !hasCountedRef.current) {
+              hasCountedRef.current = true;
+              // Trigger the website's play count asynchronously
+              import("@/lib/analytics-client").then(({ trackPlay }) => {
+                trackPlay(trackId, "youtube_embed");
+              });
+            }
+            // If paused (2) or ended (0), reset the counter so a replay counts again
+            if (event.data === 2 || event.data === 0) {
+              hasCountedRef.current = false;
+            }
+          }
+        }
+      });
+    };
+
+    if (w.YT?.Player) {
+      initPlayer();
+    } else {
+      const prev = typeof w.onYouTubeIframeAPIReady === "function" ? w.onYouTubeIframeAPIReady : null;
+      w.onYouTubeIframeAPIReady = () => { 
+        prev?.(); 
+        initPlayer(); 
+      };
+      const tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      tag.async = true;
+      document.head.appendChild(tag);
+    }
+
+    return () => {
+      if (ytPlayerRef.current) {
+        try { ytPlayerRef.current.destroy(); } catch {}
+        ytPlayerRef.current = null;
+      }
+    };
+  }, [youtubeId, trackId]);
+
+  // Sync with the main player: if the main dock is playing this track, pause the embed to avoid double audio
+  useEffect(() => {
+    if (active && ytPlayerRef.current) {
+      try { ytPlayerRef.current.pauseVideo(); } catch {}
     }
   }, [active]);
+
   return (
     <section className="section seo-section" id="watch">
       <h2 className="section-title"><Youtube size={18} />Watch on YouTube</h2>
       <div className="yt-embed-wrap big">
-        <iframe ref={ref} src={ytEmbed(youtubeId)} title="YouTube player" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen loading="lazy" />
+        <div ref={containerRef} id={`yt-player-${trackId}`} />
       </div>
     </section>
   );
