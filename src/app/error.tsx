@@ -11,6 +11,11 @@ export default function Error({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  // 🔴 CRITICAL: Re-throw NEXT_REDIRECT errors so Next.js can handle the redirect
+  if (error.digest?.startsWith("NEXT_REDIRECT")) {
+    throw error;
+  }
+
   return (
     <div className="error-page">
       <div className="error-content">

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { ArrowLeft, Wand2, BookOpen, Music2, Clock, Disc3, Headphones, Activity, GitBranch } from "lucide-react";
 import { absoluteDate, trackTags, isoDuration } from "@/lib/catalog";
 import { 
@@ -120,12 +120,6 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
   const track = tracks.find((t) => (t.slug && t.slug === slug) || t.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') === slug);
 
   if (!track || track.deleted_at) return notFound();
-
-  // Canonical redirect: If the requested slug doesn't match the actual slug, 308 redirect to the correct one
-  const canonicalSlug = track.slug || track.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  if (slug !== canonicalSlug) {
-    redirect(`/${handle}/${canonicalSlug}`, 308);
-  }
 
   // Reuse existing load logic with the resolved public ID
   const publicId = track.legacy_id ?? track.id;
