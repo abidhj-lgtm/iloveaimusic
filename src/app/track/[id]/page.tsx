@@ -31,8 +31,7 @@ async function getFinishRate(trackId: string): Promise<{ finish_pct: number | nu
         "Content-Type": "application/json"
       },
       body: JSON.stringify({ p_track_id: trackId }),
-      cache: "no-store",
-      next: { revalidate: 300 }
+      next: { revalidate: 300 } // Cache for 5 minutes, no need for no-store
     });
     if (!res.ok) return null;
     const data = await res.json();
@@ -47,8 +46,9 @@ async function getFinishRate(trackId: string): Promise<{ finish_pct: number | nu
   }
 }
 
+// Explicitly tell Next.js 15 this page is fully dynamic (prevents DYNAMIC_SERVER_USAGE errors)
+export const dynamic = "force-dynamic";
 export const dynamicParams = true;
-export const revalidate = 30; // ISR: Cache for 30s, then stale-while-revalidate
 
 export function generateStaticParams() {
   return [];

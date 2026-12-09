@@ -182,7 +182,7 @@ export async function getTrackBundle(id: string, viewerRowId: string | null): Pr
       const restUrl = SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1";
       const H = { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, Accept: "application/json" };
       
-      const remixRes = await fetch(`${restUrl}/tracks?parent_track_id=eq.${realId}&status=eq.published&deleted_at=is.null&select=id&order=created_at.desc&limit=12`, { headers: H, cache: "no-store" });
+      const remixRes = await fetch(`${restUrl}/tracks?parent_track_id=eq.${realId}&status=eq.published&deleted_at=is.null&select=id&order=created_at.desc&limit=12`, { headers: H, next: { revalidate: 60 } });
       const remixIds = await remixRes.json();
       
       if (Array.isArray(remixIds) && remixIds.length > 0) {
