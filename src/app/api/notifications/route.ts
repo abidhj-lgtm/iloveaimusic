@@ -42,9 +42,9 @@ export async function GET(req: NextRequest) {
       }
     );
 
-    // If the fetch fails for any reason, return empty data gracefully
+    // If the fetch fails for any reason, return empty data gracefully.
+    // Warning removed to prevent console spam during RLS blocks or missing tables.
     if (!res.ok) {
-      console.warn("[Notifications API] Fetch failed with status:", res.status);
       return ok({ items: [], nextCursor: null, hasMore: false });
     }
     

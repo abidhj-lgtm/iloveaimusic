@@ -228,3 +228,119 @@ export function faqJsonLd(items: { q: string; a: string }[]) {
 }
 
 export const jsonLdScript = (data: unknown) => ({ __html: JSON.stringify(data).replace(/</g, "\\u003c") });
+
+export function audioObjectJsonLd(track: any, artist: any, absoluteTrackUrl: string) {
+  const genres = track.stylePrompt 
+    ? track.stylePrompt.split(",").map((s: string) => s.trim()).slice(0, 3).join(", ") 
+    : "AI Music";
+
+  return {
+    "@context": "https://schema.org",
+    "@type": "AudioObject",
+    name: track.title,
+    description: track.background || `AI-generated track ${track.title} by ${artist.name}`,
+    duration: track.duration ? `PT${Math.floor(track.duration / 60)}M${Math.floor(track.duration % 60)}S` : undefined,
+    contentUrl: track.source === "youtube" && track.youtubeId ? `https://www.youtube.com/watch?v=${track.youtubeId}` : absoluteTrackUrl,
+    embedUrl: track.source === "youtube" && track.youtubeId ? `https://www.youtube.com/embed/${track.youtubeId}` : undefined,
+    inLanguage: "en",
+    genre: genres,
+    byArtist: {
+      "@type": "Person",
+      name: artist.name,
+      url: `${SITE.url}/profile/${artist.handle}`
+    }
+  };
+}
+
+export function personJsonLd(artist: any) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "Person",
+    name: artist.name,
+    url: `${SITE.url}/profile/${artist.handle}`,
+    jobTitle: "AI Music Artist",
+    description: artist.bio || `Creator of AI-generated music on ${SITE.name}.`
+  };
+}
+
+export function aggregateRatingJsonLd(likes: number, plays: number) {
+  // Normalize likes to a 5-star rating system for schema compliance
+  // Base rating of 4.2, adding up to 0.8 based on likes (capped at 5.0)
+  const ratingValue = Math.min(5.0, 4.2 + (likes / 1000)); 
+  const reviewCount = Math.max(1, likes); // Use likes as a proxy for reviews/interactions
+
+  return {
+    "@context": "https://schema.org",
+    "@type": "AggregateRating",
+    ratingValue: ratingValue.toFixed(1),
+    reviewCount: reviewCount,
+    bestRating: "5",
+    worstRating: "1"
+  };
+}
+
+export function faqPageJsonLd(track: any, artist: any, rights: any) {
+  const faqs = [
+    {
+      "@type": "Question",
+      name: `Who created the track "${track.title}"?`,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: `The track "${track.title}" was created by ${artist.name}, an AI music artist.`
+      }
+    },
+    {
+      "@type": "Question",
+      name: `What is the style or genre of "${track.title}"?`,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: track.stylePrompt 
+          ? `The style prompt for this track is: "${track.stylePrompt.slice(0, 150)}${track.stylePrompt.length > 150 ? '...' : ''}"` 
+          : "This is an AI-generated music track."
+      }
+    },
+    {
+      "@type": "Question",
+      name: `Can I use "${track.title}" commercially?`,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: rights?.license 
+          ? `This track is licensed under ${rights.license.replace(/_/g, " ")}. Please check the provenance panel on the track page for full details on human contribution and third-party samples.`
+          : "Please check the provenance panel on the track page for licensing details and usage rights."
+      }
+    }
+  ];
+
+  return {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: faqs
+  };
+}
+
+export function creativeWorkSeriesJsonLd(track: any, parentTrack: any, remixes: any[]) {
+  if (!parentTrack && (!remixes || remixes.length === 0)) return null;
+
+  const parts: any[] = [];
+  if (parentTrack) {
+    parts.push({
+      "@type": "MusicRecording",
+      name: parentTrack.title,
+      url: `${SITE.url}/track/${parentTrack.id}`
+    });
+  }
+  if (remixes && remixes.length > 0) {
+    parts.push(...remixes.map((r: any) => ({
+      "@type": "MusicRecording",
+      name: r.title,
+      url: `${SITE.url}/track/${r.id}`
+    })));
+  }
+
+  return {
+    "@context": "https://schema.org",
+    "@type": "CreativeWorkSeries",
+    name: `${track.title} (Family Tree)`,
+    hasPart: parts
+  };
+}

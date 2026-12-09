@@ -14,7 +14,7 @@ import { usePlayer } from "@/lib/player";
 import { useMediaUrl } from "@/lib/idb";
 import { coverUrl } from "@/lib/covers";
 import { ytThumb } from "@/lib/youtube";
-import { timeAgo, formatCount, formatDuration, copyText, blip } from "@/lib/utils";
+import { timeAgo, formatCount, formatDuration, copyText, blip, getTrackUrl } from "@/lib/utils";
 import { Avatar, SmartImg, Menu, Eq, ConfirmDialog, EmptyState, ErrorBoundary } from "./ui";
 import { ReportDialog } from "./report-dialog";
 import { AddToPlaylistButton } from "./playlist-ui";
@@ -634,7 +634,7 @@ function TrackCardInner({ track, queue, index = 0, highlight = false }: { track:
           </span>
           {isPlaying && <span className="media-eq"><Eq playing /></span>}
           {track.live && <span className="live-badge corner"><i />LIVE</span>}
-          {track.duration && !track.live && <span className="dur-badge">{formatDuration(track.duration)}</span>}
+          {track.duration && !track.live && <span className="dur-badge">{formatDuration(track.duration)}</span>}<Link href={getTrackUrl(track, artist?.handle ?? "unknown")} className="open-link" onClick={(e) => e.stopPropagation()} aria-label="Open track page"><ArrowIcon /></Link>
           <Link href={`/track/${track.id}`} className="open-link" onClick={(e) => e.stopPropagation()} aria-label="Open track page"><ArrowIcon /></Link>
           {burst && <span className="burst"><Heart size={84} fill="currentColor" /></span>}
         </div>
@@ -655,7 +655,7 @@ function TrackCardInner({ track, queue, index = 0, highlight = false }: { track:
         </div>
 
         <div className="tcard-body">
-          <Link href={`/track/${track.id}`} className="tcard-title" prefetch={true}>{track.title}</Link>
+          <Link href={getTrackUrl(track, artist?.handle ?? "unknown")} className="tcard-title" prefetch={true}>{track.title}</Link>
           {track.background && (
             <p className={`tcard-bg${expanded ? "" : " clamp"}`}>
               {track.background}
@@ -664,7 +664,7 @@ function TrackCardInner({ track, queue, index = 0, highlight = false }: { track:
           )}
           <PromptChip prompt={track.stylePrompt} />
           <div className="tcard-links">
-            {!track.instrumental && track.lyrics.trim() && <Link href={`/track/${track.id}#lyrics`} className="lyrics-link"><Music2 size={13} />View lyrics</Link>}
+            {!track.instrumental && track.lyrics.trim() && <Link href={`${getTrackUrl(track, artist?.handle ?? "unknown")}#lyrics`} className="lyrics-link"><Music2 size={13} />View lyrics</Link>}
             {comments.length > 0 && <button className="comments-peek" onClick={() => setDrawer(true)}>View all {comments.length} comment{comments.length === 1 ? "" : "s"}</button>}
           </div>
         </div>
@@ -704,7 +704,7 @@ export function CompactCard({ track, queue }: { track: Track; queue: string[] })
   const isThis = player.track?.id === track.id;
   return (
     <div className={`gcard${isThis && player.playing ? " is-playing" : ""}`}>
-      <Link href={`/track/${track.id}`} className="tcard-link" aria-label={track.title} prefetch={true}>
+      <Link href={getTrackUrl(track, artist?.handle ?? "unknown")} className="tcard-link" aria-label={track.title} prefetch={true}>
         <SmartImg src={src} fallback={fallback} alt="" className="gcard-img" />
         <span className="gcard-badge"><SourceBadge t={track} compact /></span>
       </Link>
@@ -715,7 +715,7 @@ export function CompactCard({ track, queue }: { track: Track; queue: string[] })
         <span className="gcard-stats"><Heart size={13} fill="currentColor" />{formatCount(likeCount(track))}<Play size={12} fill="currentColor" />{formatCount(track.plays)}</span>
       </div>
       <div className="gcard-meta">
-        <Link href={`/track/${track.id}`} className="gcard-title">{track.title}</Link>
+        <Link href={getTrackUrl(track, artist?.handle ?? "unknown")} className="gcard-title">{track.title}</Link>
         {artist && <Link href={`/profile/${artist.handle}`} className="gcard-artist">{artist.name}</Link>}
       </div>
     </div>

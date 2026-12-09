@@ -139,3 +139,8 @@ export function blip(muted: boolean, freq = 880) {
     osc.start(t); osc.stop(t + 0.2);
   } catch { /* audio unavailable */ }
 }
+
+export function getTrackUrl(track: { id: string; title: string; slug?: string }, handle: string): string {
+  const slug = track.slug || track.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return `/${handle}/${slug}`;
+}

@@ -24,6 +24,7 @@ export interface Track {
   id: string;
   userId: string;
   title: string;
+  slug?: string; // Added for SEO-friendly URLs
   source: Source;
   youtubeId?: string;
   live?: boolean;
