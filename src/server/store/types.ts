@@ -36,6 +36,7 @@ export interface TrackRow {
   legacy_id: string | null;
   user_id: string;
   title: string;
+  slug?: string; // <-- Added for SEO-friendly URLs
   source: "upload" | "youtube";
   status: "draft" | "processing" | "published" | "hidden" | "removed" | "failed";
   visibility: "public" | "unlisted" | "private";
@@ -83,6 +84,7 @@ export interface NewTrack {
   user_id: string;
   legacy_id?: string | null;
   title: string;
+  slug?: string; // <-- Added for SEO-friendly URLs
   source: "upload" | "youtube";
   youtube_id?: string | null;
   is_live?: boolean;

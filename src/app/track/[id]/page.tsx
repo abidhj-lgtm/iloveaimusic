@@ -21,6 +21,6 @@ export default async function OldTrackRedirect({ params }: { params: Promise<{ i
   const slug = track.slug || track.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const newUrl = `/${profile.handle}/${slug}`;
 
-  // 308 Permanent Redirect to preserve SEO link equity
-  redirect(newUrl, 308);
+  // 308 Permanent Redirect
+  redirect(newUrl);
 }
