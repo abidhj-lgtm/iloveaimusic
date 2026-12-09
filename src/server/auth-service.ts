@@ -5,7 +5,7 @@ import { getRepo, toPrivateUser, toPublicProfile, type ClientUser, type PublicPr
 import { issueSession, resolveSession, destroySession } from "./session";
 import { sendAuthMail, readDevInbox, markDevMailUsed, type DevMail } from "./mail";
 import { slugHandle } from "./validation";
-import { ensureCatalogSeeded, loadViewerCollections } from "./content-service";
+import { loadViewerCollections } from "./content-service";
 import { roleFor, ensureTrustSeeded, type StaffRole } from "./trust/service";
 import { CATALOG_ARTISTS } from "@/lib/catalog";
 
@@ -27,16 +27,11 @@ async function uniqueHandle(name: string): Promise<string> {
   return candidate;
 }
 
-export async function ensureDemoAccount(): Promise<ProfileRow> {
-  await ensureCatalogSeeded();
-  const repo = getRepo();
-  return (await repo.findProfileByLegacy("u-aria"))
-    ?? (await repo.findProfileByEmail("aria@gmail.com"))
-    ?? repo.createProfile({
-      email: "aria@gmail.com", name: "Aria Vale", handle: "ariavale",
-      bio: CATALOG_ARTISTS[0].bio, avatar_palette: 0, provider: "demo",
-      verified: true, pass_hash: await hashPassword("demo1234"), legacy_id: "u-aria"
-    });
+/**
+ * Demo account creation is permanently disabled.
+ */
+export async function ensureDemoAccount(): Promise<ProfileRow | null> {
+  return null;
 }
 
 export interface Bootstrap {
@@ -49,17 +44,26 @@ export interface Bootstrap {
 
 export async function bootstrap(sessionToken: string | null, boxId: string | null): Promise<Bootstrap> {
   const repo = getRepo();
-  const demo = await ensureDemoAccount();
   await ensureTrustSeeded();
-  const [profiles, sessionRow] = await Promise.all([repo.listProfiles(), resolveSession(sessionToken)]);
+
+  const [profiles, sessionRow] = await Promise.all([
+    repo.listProfiles(),
+    resolveSession(sessionToken)
+  ]);
+
+  const live = profiles.filter((p) => !p.deleted_at);
   const collections = await loadViewerCollections(sessionRow?.id ?? null);
+  
+  // Demo account is permanently disabled
+  const demo = null;
+
   return {
     mode: DB_MODE, mailMode: MAIL_MODE, googleEnabled: GOOGLE_ENABLED,
-    demoEnabled: DEMO_LOGIN_ENABLED,
+    demoEnabled: false, // Permanently disabled
     role: await roleFor(sessionRow),
     user: sessionRow ? toPrivateUser(sessionRow) : null,
-    profiles: profiles.filter((p) => !p.deleted_at).map(toPublicProfile),
-    demo: DEMO_LOGIN_ENABLED ? toPublicProfile(demo) : null,
+    profiles: live.map(toPublicProfile),
+    demo: null,
     devInbox: await readDevInbox(boxId),
     ...collections
   };
@@ -129,12 +133,7 @@ export async function login(email: string, password: string, ip: string, ua: str
 }
 
 export async function demoLogin(ip: string, ua: string): Promise<AuthResult> {
-  if (!DEMO_LOGIN_ENABLED) return { ok: false, error: "The demo account is disabled on this deployment.", code: "demo-off" };
-  const demo = await ensureDemoAccount();
-  await ensureTrustSeeded();
-  const session = await issueSession(demo.id, ip, ua);
-  await getRepo().audit(demo.id, "auth.demo_login", demo.id, {}, ip);
-  return { ok: true, ...session, user: toPrivateUser(demo) };
+  return { ok: false, error: "The demo account has been permanently disabled.", code: "demo-off" };
 }
 
 export async function logout(token: string | null, ip: string): Promise<AuthResult> {
@@ -158,7 +157,7 @@ export async function resetPassword(token: string, password: string, ip: string)
   const repo = getRepo();
   const row = await repo.findAuthToken(tokenHash(token), "reset");
   if (!row || row.used_at) return { ok: false, error: "This reset link is invalid or already used.", code: "invalid" };
-  if (Date.parse(row.expires_at) < Date.now()) return { ok: false, error: "This reset link has expired. Request a new one.", code: "expired" };
+  if (Date.parse(row.expires_at) < Date.now()) return { ok: false, error: "This link has expired. Request a new one.", code: "expired" };
   const user = await repo.findProfileById(row.user_id);
   if (!user || user.deleted_at) return { ok: false, error: "Account no longer exists.", code: "nouser" };
   await repo.updateProfile(user.id, { pass_hash: await hashPassword(password), verified: true });

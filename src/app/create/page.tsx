@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Upload, Youtube, Wand2, Music2, FileAudio, Image as ImageIcon, Sparkles, X, Check,
-  RefreshCw, Link2, ArrowRight, Pencil, Disc3, ShieldCheck
+  RefreshCw, Link2, ArrowRight, Pencil, Disc3, ShieldCheck, GitBranch
 } from "lucide-react";
 import { useStore, useToast } from "@/lib/store";
 import { putMedia, useMediaUrl } from "@/lib/idb";
@@ -93,6 +93,51 @@ function CreateInner() {
     if (editing.audioKey) setKeptAudio({ key: editing.audioKey, duration: editing.duration, preset: editing.preset });
     if (editing.thumbKey) { setKeptThumb(editing.thumbKey); setThumbMode("upload"); }
   }, [editing]);
+
+  // ── Handle Remix Pre-fill ──
+  const remixId = params.get("remix");
+  useEffect(() => {
+    if (!remixId || editId || restoredRef.current) return;
+    restoredRef.current = true;
+    fetch(`/api/tracks/${remixId}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.track) {
+          const t = data.track;
+          
+          // Create a remix-specific background template
+          const remixBackground = `🔀 Remix of "${t.title}"\n\nWhat I changed:\n• \n• \n\nWhy I made this version:\n`;
+          
+          const newForm: Partial<FormState> = {
+            title: `${t.title} (Remix)`.slice(0, 120),
+            background: remixBackground,
+            stylePrompt: t.stylePrompt || "",
+            lyrics: t.lyrics || "",
+            instrumental: t.instrumental || false,
+          };
+          
+          if (t.source === "youtube" && t.youtubeId) {
+            newForm.source = "youtube";
+            newForm.youtubeUrl = ytWatch(t.youtubeId);
+          }
+          
+          setForm((f) => ({ ...f, ...newForm }));
+          setAttested(true);
+          
+          const sourceMsg = t.source === "youtube" 
+            ? "Replace the YouTube URL with your remix version!"
+            : "Upload your remixed audio file below!";
+          
+          toast.push({ 
+            kind: "info", 
+            msg: `Remixing "${t.title}". Describe your changes in the Background field, then ${sourceMsg}` 
+          });
+        }
+      })
+      .catch(() => {
+        toast.push({ kind: "err", msg: "Couldn't load the original track for remixing." });
+      });
+  }, [remixId, editId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (editId || restoredRef.current) return;
@@ -203,6 +248,7 @@ function CreateInner() {
 
       const input: TrackInput = {
         title: form.title.trim(), source: form.source,
+        parentTrackId: remixId || undefined, // Link to the original track
         youtubeId: form.source === "youtube" ? ytId! : undefined,
         audioKey: form.source === "upload" ? audioKey : undefined,
         preset: form.source === "upload" ? preset : undefined,
@@ -245,11 +291,45 @@ function CreateInner() {
       <CreatePrefill />
       <div className="page-head">
         <div>
-          <h1 className="page-title">{editId ? "Edit track" : "Post music"}</h1>
-          <p className="page-sub">{editId ? "Tune the details — the server updates instantly." : "The track, the story, the prompt, the words. Give your music a home."}</p>
+          <h1 className="page-title">
+            {editId ? "Edit track" : remixId ? "Create a Remix" : "Post music"}
+          </h1>
+          <p className="page-sub">
+            {editId 
+              ? "Tune the details — the server updates instantly." 
+              : remixId 
+                ? "You're remixing an existing track. Tweak the prompt, describe your changes, and add your own audio." 
+                : "The track, the story, the prompt, the words. Give your music a home."}
+          </p>
         </div>
         <button className="btn btn-ghost btn-sm preview-toggle" onClick={() => setShowPreview((v) => !v)}>{showPreview ? "Hide preview" : "Preview"}</button>
       </div>
+
+      {remixId && (
+        <div style={{ 
+          marginBottom: "24px", 
+          padding: "16px 20px", 
+          background: "linear-gradient(135deg, rgba(139, 92, 246, 0.15), rgba(236, 72, 153, 0.15))", 
+          border: "1px solid rgba(139, 92, 246, 0.3)", 
+          borderRadius: "12px",
+          display: "flex",
+          alignItems: "flex-start",
+          gap: "12px"
+        }}>
+          <GitBranch size={20} style={{ color: "#a78bfa", flexShrink: 0, marginTop: "2px" }} />
+          <div>
+            <strong style={{ display: "block", marginBottom: "4px", color: "#e9d5ff" }}>Remix Mode Active</strong>
+            <p style={{ margin: 0, fontSize: "13px", color: "#c4b5fd", lineHeight: 1.5 }}>
+              The original prompt and lyrics have been pre-filled. To make this remix yours:
+            </p>
+            <ol style={{ margin: "8px 0 0 0", paddingLeft: "20px", fontSize: "13px", color: "#c4b5fd", lineHeight: 1.8 }}>
+              <li><strong>Tweak the Style Prompt</strong> — change the mood, tempo, or instruments</li>
+              <li><strong>Describe your changes</strong> in the Background field (template provided)</li>
+              <li><strong>Add your audio</strong> — upload a new file or paste your YouTube link</li>
+            </ol>
+          </div>
+        </div>
+      )}
 
       <div className="create-grid">
         <div className="form-col">

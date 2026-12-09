@@ -1,8 +1,7 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import Link from "next/link";
-import { useSearchParams, usePathname } from "next/navigation";
 import { Play, ArrowDownAZ, Flame, Heart } from "lucide-react";
 import { HomeHeader } from "./home-header";
 import { FreshDropsRail } from "./fresh-drops-rail";
@@ -23,10 +22,16 @@ function sortTracks(tracks: HomeTrack[], sort: SortKey): HomeTrack[] {
 }
 
 function FilteredSections({ data }: { data: HomeData }) {
-  const searchParams = useSearchParams();
-  const pathname = usePathname();
-  const currentMood = searchParams.get("mood") || "all";
-  const currentSort = (searchParams.get("sort") || "new") as SortKey;
+  // Replace useSearchParams with client-side state to prevent Next.js 15 suspension
+  const [currentMood, setCurrentMood] = useState("all");
+  const [currentSort, setCurrentSort] = useState<SortKey>("new");
+
+  // Read URL params on client-side only
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setCurrentMood(params.get("mood") || "all");
+    setCurrentSort((params.get("sort") || "new") as SortKey);
+  }, []);
 
   const filteredByMood = useMemo(
     () => currentMood === "all" ? data.all : data.all.filter((t) => trackMatchesMood(t.stylePrompt, currentMood)),
@@ -54,7 +59,6 @@ function FilteredSections({ data }: { data: HomeData }) {
   const hasMore = visibleCount < sorted.length;
   const isFiltered = currentMood !== "all";
 
-  // Matches your original .wrap CSS to prevent infinite stretching
   const containerStyle = { 
     maxWidth: "1240px", 
     margin: "0", 
@@ -80,7 +84,7 @@ function FilteredSections({ data }: { data: HomeData }) {
       <section style={containerStyle}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "24px" }}>
           <h2 style={{ fontSize: "20px", fontWeight: 800, color: "#f3eeff", margin: 0, letterSpacing: "-.02em" }}>Results for "{currentMood}" ({filteredByMood.length})</h2>
-          <SortControl currentSort={currentSort} pathname={pathname} searchParams={searchParams} />
+          <SortControl currentSort={currentSort} onSortChange={setCurrentSort} />
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "24px" }}>
           {visibleTracks.map((track) => <TrackCard key={track.id} track={track} />)}
@@ -107,7 +111,7 @@ function FilteredSections({ data }: { data: HomeData }) {
       <section className="section">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
           <h2 style={{ fontSize: "20px", fontWeight: 800, color: "#f3eeff", margin: 0, letterSpacing: "-.02em" }}>All Tracks</h2>
-          <SortControl currentSort={currentSort} pathname={pathname} searchParams={searchParams} />
+          <SortControl currentSort={currentSort} onSortChange={setCurrentSort} />
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "24px" }}>
           {visibleTracks.map((track) => <TrackCard key={track.id} track={track} />)}
@@ -118,7 +122,8 @@ function FilteredSections({ data }: { data: HomeData }) {
   );
 }
 
-function SortControl({ currentSort, pathname, searchParams }: { currentSort: SortKey; pathname: string; searchParams: URLSearchParams }) {
+// Convert SortControl from Links to Buttons to avoid client-side navigation issues
+function SortControl({ currentSort, onSortChange }: { currentSort: SortKey; onSortChange: (sort: SortKey) => void }) {
   const options: { key: SortKey; label: string; icon: React.ElementType }[] = [
     { key: "new", label: "New", icon: ArrowDownAZ },
     { key: "trending", label: "Trending", icon: Flame },
@@ -130,18 +135,18 @@ function SortControl({ currentSort, pathname, searchParams }: { currentSort: Sor
       {options.map((opt) => {
         const isActive = currentSort === opt.key;
         const Icon = opt.icon;
-        const params = new URLSearchParams(searchParams.toString());
-        params.set("sort", opt.key);
         return (
-          <Link key={opt.key} href={`${pathname}?${params.toString()}`} scroll={false}
+          <button 
+            key={opt.key}
+            onClick={() => onSortChange(opt.key)}
             style={{
               display: "flex", alignItems: "center", gap: "6px", padding: "6px 12px", borderRadius: "999px",
-              fontSize: "12px", fontWeight: 600, textDecoration: "none",
+              fontSize: "12px", fontWeight: 600, textDecoration: "none", border: "none", cursor: "pointer",
               background: isActive ? "rgba(255,255,255,0.1)" : "transparent",
               color: isActive ? "#fff" : "#a1a1aa", transition: "background 150ms, color 150ms"
             }}>
             <Icon size={13} /> {opt.label}
-          </Link>
+          </button>
         );
       })}
     </div>
@@ -149,19 +154,10 @@ function SortControl({ currentSort, pathname, searchParams }: { currentSort: Sor
 }
 
 function TrackCard({ track }: { track: HomeTrack }) {
-  // STRICT NULL CHECKS: Prevents NaN CSS crashes
   const palette = Number(track.coverPalette ?? 0);
   const coverBg = `linear-gradient(135deg, hsl(${palette * 36}, 70%, 20%), hsl(${palette * 36 + 40}, 70%, 40%))`;
   const coverUrl = track.thumbKey ? track.thumbKey : (track.youtubeId ? `https://img.youtube.com/vi/${track.youtubeId}/maxresdefault.jpg` : null);
   const fallbackCoverUrl = track.youtubeId ? `https://img.youtube.com/vi/${track.youtubeId}/hqdefault.jpg` : null;
-  const durationSec = Number(track.duration ?? 0);
-  const durationStr = durationSec > 0 ? `${Math.floor(durationSec / 60)}:${String(Math.floor(durationSec % 60)).padStart(2, "0")}` : "--:--";
-
-  const handlePlay = (e: React.MouseEvent) => {
-    e.preventDefault(); e.stopPropagation();
-    const playerTrack = toPlayerTrack(track, { name: track.artistName || "Unknown", handle: track.artistHandle || "unknown" });
-    console.log("Playing from grid:", playerTrack.title);
-  };
 
   return (
     <div style={{ position: "relative" }}>
@@ -172,7 +168,6 @@ function TrackCard({ track }: { track: HomeTrack }) {
               onError={(e: any) => { if (fallbackCoverUrl && e.currentTarget.src !== fallbackCoverUrl) e.currentTarget.src = fallbackCoverUrl; }}
               style={{ width: "100%", height: "100%", objectFit: "cover", position: "absolute", top: 0, left: 0 }} />
           )}
-          {/* PLAY BUTTON (Lower-left, standard proportion) */}
           <button
             onClick={(e) => {
               e.preventDefault();
@@ -236,8 +231,7 @@ function QuickPickRow({ track, index }: { track: HomeTrack; index: number }) {
 
   const handlePlay = (e: React.MouseEvent) => {
     e.preventDefault(); e.stopPropagation();
-    const playerTrack = toPlayerTrack(track, { name: track.artistName || "Unknown", handle: track.artistHandle || "unknown" });
-    console.log("Playing from quick picks:", playerTrack.title);
+    window.location.href = `/track/${track.id}?autoplay=true`;
   };
 
   return (
@@ -276,10 +270,15 @@ function QuickPickRow({ track, index }: { track: HomeTrack; index: number }) {
   );
 }
 
+// Remove the Suspense wrapper - it causes the infinite loading loop in Next.js 15
 export function HomeSections({ data }: { data: HomeData }) {
-  return (
-    <Suspense fallback={<div style={{ padding: "40px", textAlign: "center", color: "#a1a1aa" }}>Loading sections...</div>}>
-      <FilteredSections data={data} />
-    </Suspense>
-  );
+  if (!data || !data.all) {
+    return (
+      <div style={{ padding: "80px 24px", textAlign: "center" }}>
+        <h2 style={{ fontSize: "24px", fontWeight: 700, marginBottom: "12px", color: "#fff" }}>Data unavailable.</h2>
+        <p style={{ color: "#a1a1aa" }}>Please try refreshing the page.</p>
+      </div>
+    );
+  }
+  return <FilteredSections data={data} />;
 }

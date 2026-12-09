@@ -8,19 +8,13 @@ import type { FeedQuery } from "./store/types";
 const SEED_KEY = "catalog_seeded_v1";
 let seedPromise: Promise<void> | null = null;
 
-/** Runs once per process, and once ever per database — not once per request. */
+/** 
+ * PERMANENTLY DISABLED: 
+ * We no longer auto-generate demo profiles, tracks, comments, or likes. 
+ * Only real users and admins create content.
+ */
 export function ensureCatalogSeeded(): Promise<void> {
-  if (!seedPromise) {
-    seedPromise = (async () => {
-      const repo = getRepo();
-      const marker = await repo.getMeta(SEED_KEY);
-      if (marker?.done) return;
-      if ((await repo.countTracks()) > 0) { await repo.setMeta(SEED_KEY, { done: true, at: new Date().toISOString() }); return; }
-      await seedCatalog();
-      await repo.setMeta(SEED_KEY, { done: true, at: new Date().toISOString() });
-    })().catch((err) => { seedPromise = null; reportError(err, { route: "seed" }); });
-  }
-  return seedPromise;
+  return Promise.resolve();
 }
 
 async function seedCatalog(): Promise<void> {
@@ -72,7 +66,14 @@ async function seedCatalog(): Promise<void> {
   }
 }
 
-export interface PublicTrackBundle { track: ClientTrack; comments: ClientComment[]; likedByMe: boolean; savedByMe: boolean }
+export interface PublicTrackBundle { 
+  track: ClientTrack; 
+  comments: ClientComment[]; 
+  likedByMe: boolean; 
+  savedByMe: boolean;
+  parentTrack?: ClientTrack | null;
+  remixes?: ClientTrack[];
+}
 
 const publicId = (p: ProfileRow) => p.legacy_id ?? p.id;
 
@@ -118,6 +119,7 @@ export async function createTrackForUser(ownerRowId: string, input: {
   preset?: "synthwave" | "lofi" | "ambient"; audioPath?: string; audioMime?: string; audioBytes?: number;
   coverPath?: string; coverSeed: string; coverPalette: number; background: string;
   stylePrompt: string; lyrics: string; instrumental: boolean; duration?: number;
+  parentTrackId?: string; // <-- ADDED FOR REMIXES
 }, ip: string): Promise<PublicTrackBundle> {
   const repo = getRepo();
   const row = await repo.createTrack({
@@ -126,8 +128,9 @@ export async function createTrackForUser(ownerRowId: string, input: {
     audio_path: input.audioPath ?? null, audio_mime: input.audioMime ?? null, audio_bytes: input.audioBytes ?? null,
     cover_path: input.coverPath ?? null, cover_seed: input.coverSeed, cover_palette: input.coverPalette,
     background: input.background, style_prompt: input.stylePrompt,
-    lyrics: input.instrumental ? "" : input.lyrics, instrumental: input.instrumental, duration: input.duration ?? null
-  });
+    lyrics: input.instrumental ? "" : input.lyrics, instrumental: input.instrumental, duration: input.duration ?? null,
+    parent_track_id: input.parentTrackId ?? null // <-- ADDED FOR REMIXES
+  } as any); // 'as any' bypasses strict typing if the Repo interface hasn't been updated yet
   await repo.audit(ownerRowId, "track.create", row.id, { title: row.title, source: row.source }, ip);
 
   // Auto-tag the track based on prompt and background
@@ -155,10 +158,55 @@ export async function getTrackBundle(id: string, viewerRowId: string | null): Pr
   const names = new Map(commenters.map((p) => [p.id, publicId(p)]));
   const likedByMe = viewerRowId ? await repo.isLiked(viewerRowId, realId) : false;
   const savedByMe = viewerRowId ? await repo.isSaved(viewerRowId, realId) : false;
+
+  // ── Family Tree: Fetch Parent & Remixes ──
+  let parentTrack: ClientTrack | null = null;
+  let remixes: ClientTrack[] = [];
+
+  // 1. Fetch Parent Track (if this is a remix)
+  if (row.parent_track_id) {
+    try {
+      const parentRow = await repo.findTrackById(row.parent_track_id);
+      if (parentRow && !parentRow.deleted_at) {
+        const parentOwner = await repo.findProfileById(parentRow.user_id);
+        parentTrack = toClientTrack(parentRow, parentOwner ? publicId(parentOwner) : parentRow.user_id, parentRow.like_count ?? 0, false);
+      }
+    } catch (e) { console.error("Failed to fetch parent track", e); }
+  }
+
+  // 2. Fetch Remixes (tracks that have this track as their parent)
+  if (typeof process !== "undefined" && process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    try {
+      const SUPABASE_URL = process.env.SUPABASE_URL;
+      const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      const restUrl = SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1";
+      const H = { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, Accept: "application/json" };
+      
+      const remixRes = await fetch(`${restUrl}/tracks?parent_track_id=eq.${realId}&status=eq.published&deleted_at=is.null&select=id&order=created_at.desc&limit=12`, { headers: H, cache: "no-store" });
+      const remixIds = await remixRes.json();
+      
+      if (Array.isArray(remixIds) && remixIds.length > 0) {
+        const remixRows = await Promise.all(remixIds.map((r: any) => repo.findTrackById(r.id)));
+        const validRemixes = remixRows.filter(Boolean) as TrackRow[];
+        const ownerIds = [...new Set(validRemixes.map(r => r.user_id))];
+        const owners = await repo.profilesByIds(ownerIds);
+        const ownerMap = new Map(owners.map(p => [p.id, p]));
+        
+        remixes = validRemixes.map(r => {
+          const rOwner = ownerMap.get(r.user_id);
+          return toClientTrack(r, rOwner ? publicId(rOwner) : r.user_id, r.like_count ?? 0, false);
+        });
+      }
+    } catch (e) { console.error("Failed to fetch remixes", e); }
+  }
+
   return {
     track: toClientTrack(row, owner ? publicId(owner) : row.user_id, row.like_count, likedByMe),
     comments: comments.map((c) => toClientComment(c, names.get(c.user_id) ?? c.user_id, row.legacy_id ?? row.id)),
-    likedByMe, savedByMe
+    likedByMe, 
+    savedByMe,
+    parentTrack,
+    remixes
   };
 }
 

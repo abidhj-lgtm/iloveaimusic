@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, Wand2, BookOpen, Music2, Clock, Disc3, Headphones, Activity } from "lucide-react";
+import { ArrowLeft, Wand2, BookOpen, Music2, Clock, Disc3, Headphones, Activity, GitBranch } from "lucide-react";
 import { CATALOG_TRACKS, absoluteDate, trackTags, isoDuration } from "@/lib/catalog";
 import { SITE, pageMetadata, trackDescription, ogImageUrl, musicRecordingJsonLd, breadcrumbJsonLd, jsonLdScript } from "@/lib/seo";
 import { avatarUrl, coverUrl } from "@/lib/covers";
@@ -54,7 +54,7 @@ export function generateStaticParams() {
   return [];
 }
 
-async function load(publicId: string): Promise<{ track: Track; artist: User; likeCount: number } | null> {
+async function load(publicId: string): Promise<{ track: Track; artist: User; likeCount: number; parentTrack?: any; remixes?: any[] } | null> {
   try {
     const bundle = await getTrackBundle(publicId, null);
     if (!bundle) return null;
@@ -67,7 +67,13 @@ async function load(publicId: string): Promise<{ track: Track; artist: User; lik
       verified: owner.verified, provider: owner.provider, bio: owner.bio,
       avatarPalette: owner.avatar_palette, createdAt: Date.parse(owner.created_at)
     };
-    return { track: bundle.track, artist, likeCount: bundle.track.baseLikes };
+    return { 
+      track: bundle.track, 
+      artist, 
+      likeCount: bundle.track.baseLikes,
+      parentTrack: bundle.parentTrack,
+      remixes: bundle.remixes
+    };
   } catch { return null; }
 }
 
@@ -129,7 +135,7 @@ export default async function TrackPage({
     headers: Object.fromEntries(headersList.entries())
   }), cookieStore.get("session")?.value ?? null, "track_page");
 
-  const { track, artist, likeCount } = data;
+  const { track, artist, likeCount, parentTrack, remixes } = data;
   const rights = await getRights(track.id).catch(() => null);
   const tags = trackTags(track);
   const cover = track.source === "youtube" && track.youtubeId ? ytThumb(track.youtubeId) : coverUrl(track.coverSeed, track.coverPalette);
@@ -242,6 +248,41 @@ export default async function TrackPage({
           <div className="instru"><Disc3 size={34} className="slow-spin" /><div><strong>Instrumental</strong><p>No lyrics — let the frequencies do the talking.</p></div></div>
         ) : <LyricBlocks lyrics={track.lyrics} />}
       </section>
+
+      {/* ── Family Tree (Remixes) ── */}
+      {(parentTrack || (remixes && remixes.length > 0)) && (
+        <section className="section seo-section" id="family-tree">
+          <h2 className="section-title"><GitBranch size={18} />Family Tree</h2>
+          
+          {parentTrack && (
+            <div style={{ marginBottom: "24px", padding: "16px", background: "rgba(139, 92, 246, 0.08)", border: "1px solid rgba(139, 92, 246, 0.2)", borderRadius: "12px" }}>
+              <p style={{ fontSize: "13px", color: "var(--muted)", marginBottom: "8px", fontWeight: 600 }}>↪ Remixed from</p>
+              <Link href={`/track/${parentTrack.id}`} style={{ display: "flex", alignItems: "center", gap: "12px", textDecoration: "none", color: "inherit" }}>
+                <img src={coverUrl(parentTrack.coverSeed, parentTrack.coverPalette)} alt="" style={{ width: "48px", height: "48px", borderRadius: "8px", objectFit: "cover" }} />
+                <div>
+                  <strong style={{ fontSize: "15px", color: "var(--ink)" }}>{parentTrack.title}</strong>
+                  <em style={{ display: "block", fontSize: "12px", color: "var(--muted)" }}>Original track</em>
+                </div>
+              </Link>
+            </div>
+          )}
+
+          {remixes && remixes.length > 0 && (
+            <div>
+              <p style={{ fontSize: "13px", color: "var(--muted)", marginBottom: "12px", fontWeight: 600 }}>🔀 {remixes.length} Remix{remixes.length === 1 ? "" : "es"} of this track</p>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "16px" }}>
+                {remixes.map((remix: any) => (
+                  <Link key={remix.id} href={`/track/${remix.id}`} style={{ display: "flex", flexDirection: "column", gap: "8px", textDecoration: "none", color: "inherit", padding: "12px", background: "var(--panel, rgba(255,255,255,0.03))", border: "1px solid var(--line, rgba(255,255,255,0.08))", borderRadius: "12px", transition: "all 0.2s" }}>
+                    <img src={coverUrl(remix.coverSeed, remix.coverPalette)} alt="" style={{ width: "100%", aspectRatio: "1/1", borderRadius: "8px", objectFit: "cover" }} />
+                    <strong style={{ fontSize: "14px", color: "var(--ink, #fff)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{remix.title}</strong>
+                    <span style={{ fontSize: "12px", color: "var(--muted, #a1a1aa)" }}>{formatCount(remix.plays)} plays</span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       <SimilarTracks trackId={track.id} />
       <TrackComments trackId={track.id} />

@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { loadFeed, createTrackForUser } from "@/server/content-service";
+import { updateUserStreak } from "@/server/gamification";
 import { feedQuerySchema, trackSchema, firstIssue } from "@/server/validation";
 import { resolveSession } from "@/server/session";
 import { rateLimit } from "@/server/ratelimit";
@@ -78,6 +79,9 @@ export async function POST(req: NextRequest) {
 
   try {
     const result = await createTrackForUser(viewer.id, parsed.data, ip);
+    
+    // 🔥 Update the creator's daily streak
+    void updateUserStreak(viewer.id);
     
     // On-demand revalidation: instantly update the feed and user's profile
     revalidatePath("/");

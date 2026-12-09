@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Play, Pause, Heart, Bookmark, Share2, Pencil, Trash2, Loader2, Youtube,
-  Headphones, ArrowLeft, Wand2, BookOpen, Music2, MessageCircle
+  Headphones, ArrowLeft, Wand2, BookOpen, Music2, MessageCircle, GitBranch
 } from "lucide-react";
 import { useStore, useToast } from "@/lib/store";
 import { usePlayer } from "@/lib/player";
@@ -95,6 +95,9 @@ export function TrackActions({ trackId }: { trackId: string }) {
         </button>
         <button className="btn btn-ghost icon-label" onClick={share}><Share2 size={17} /><span>Share</span></button>
         <AddToPlaylistButton trackId={track.id} title={track.title} />
+        <Link href={`/create?remix=${track.id}`} className="btn btn-outline icon-label">
+          <GitBranch size={17} /><span>Remix</span>
+        </Link>
         {artist && !owner && (
           <button className={`btn ${isFollowing(artist.id) ? "btn-ghost" : "btn-outline"} icon-label`} onClick={() => { if (gate("follow artists", path)) { toggleFollow(artist.id); toast.push({ kind: "ok", msg: isFollowing(artist.id) ? `Unfollowed ${artist.name}.` : `Following ${artist.name}.` }); } }}>
             <span>{isFollowing(artist.id) ? "Following" : `Follow ${artist.name.split(" ")[0]}`}</span>

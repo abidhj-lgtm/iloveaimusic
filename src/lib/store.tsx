@@ -7,9 +7,10 @@ import { buildSeed } from "./seed";
 import { CATALOG_ARTISTS } from "./catalog";
 import { getMedia } from "./idb";
 
-const KEY = "ilistenai:v3";
-const LEGACY_KEYS = ["ilistenai:v2", "ilistenai:v1"];
-const MIGRATED_FLAG = "ilistenai:imported";
+const KEY = "iloveaimusic:v1";
+// Keep old keys here so existing users seamlessly migrate their drafts/prefs
+const LEGACY_KEYS = ["ilistenai:v3", "ilistenai:v2", "ilistenai:v1"];
+const MIGRATED_FLAG = "iloveaimusic:imported";
 
 export interface ToastItem {
   id: string; kind: "ok" | "err" | "info"; msg: string;
@@ -26,6 +27,7 @@ export function useToast() {
 interface ServerUser {
   id: string; name: string; handle: string; email?: string; verified: boolean;
   provider: "email" | "google" | "demo"; bio: string; avatarPalette: number; createdAt: number;
+  role?: "user" | "creator" | "moderator" | "admin";
 }
 interface DevMail {
   id: string; to: string; token: string; kind: "verify" | "reset";
@@ -36,13 +38,38 @@ interface Bundle { track: Track; comments: Comment[]; likedByMe: boolean; savedB
 const toUser = (s: ServerUser): User => ({
   id: s.id, name: s.name, handle: s.handle, email: s.email ?? "",
   verified: s.verified, provider: s.provider, bio: s.bio,
-  avatarPalette: s.avatarPalette, createdAt: s.createdAt
+  avatarPalette: s.avatarPalette, createdAt: s.createdAt,
+  role: s.role ?? "user"
 });
 
 const apiCache = new Map<string, { data: any; timestamp: number }>();
 const CACHE_TTL = 5000; // 5 seconds
-const LOCAL_CACHE_KEY = "ilistenai:api-cache";
+const LOCAL_CACHE_KEY = "iloveaimusic:api-cache";
 const LOCAL_CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
+
+// ── User session cache (prevents login flash on reload) ──
+const USER_CACHE_KEY = "iloveaimusic:cached-user";
+
+function getCachedUser(): ServerUser | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(USER_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function setCachedUser(user: ServerUser | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (user) {
+      localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+    } else {
+      localStorage.removeItem(USER_CACHE_KEY);
+    }
+  } catch { /* quota exceeded */ }
+}
 
 function getLocalCache(): Record<string, { data: any; timestamp: number }> {
   if (typeof window === "undefined") return {};
@@ -165,14 +192,8 @@ function BootSplash({ note }: { note?: string }) {
 }
 
 function mergeUsers(profiles: User[]): User[] {
-  const map = new Map<string, User>();
-  for (const a of CATALOG_ARTISTS) map.set(a.id, a);
-  for (const p of profiles) {
-    const clash = [...map.values()].find((u) => u.id !== p.id && u.handle === p.handle);
-    if (clash) map.delete(clash.id);
-    map.set(p.id, p);
-  }
-  return [...map.values()];
+  // Only return actual users from the database, no catalog artists
+  return profiles;
 }
 
 function applyBundles(base: State, bundles: Bundle[], collections: { liked: string[]; saved: string[]; following: string[] }, viewerId: string | null): State {
@@ -269,6 +290,7 @@ async function uploadLocalBlob(
 }
 
 const defaultState: State = {
+  version: 1,
   tracks: [],
   users: [],
   comments: [],
@@ -281,8 +303,19 @@ const defaultState: State = {
 };
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  // Initialize with empty state immediately to bypass "Loading catalog" splash screen
-  const [state, setState] = useState<State>(defaultState);
+  // Initialize with cached user to prevent login flash on reload
+  const [state, setState] = useState<State>(() => {
+    const cachedUser = getCachedUser();
+    if (cachedUser) {
+      const user = toUser(cachedUser);
+      return {
+        ...defaultState,
+        users: mergeUsers([user]),
+        sessionUserId: user.id
+      };
+    }
+    return defaultState;
+  });
   const [bootNote, setBootNote] = useState<string | undefined>();
   const [syncing, setSyncing] = useState(false);
   const [meta, setMeta] = useState<{ mode: "local" | "supabase"; mail: "dev" | "resend"; google: boolean }>({ mode: "local", mail: "dev", google: false });
@@ -368,20 +401,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const refreshAuth = useCallback(async () => {
     const res = await api("/api/auth/bootstrap");
     if (!res.ok) return;
-    
+
     setMeta({ mode: res.mode, mail: res.mailMode, google: res.googleEnabled });
-    
+
+    const viewerId = res.user?.id ?? null;
+    // bootstrap() returns the staff role at the TOP LEVEL, not on user/profiles.
+    const staffRole = (res.role ?? "user") as User["role"];
+
     mutate((st) => {
-      const viewerId = res.user?.id ?? null;
-      
-      // Hydrate likes/saves/follows directly from bootstrap WITHOUT refetching tracks!
       const newLikes = viewerId ? (res.liked ?? []).map((trackId: string) => ({ userId: viewerId, trackId, createdAt: Date.now() })) : [];
       const newSaves = viewerId ? (res.saved ?? []).map((trackId: string) => ({ userId: viewerId, trackId, createdAt: Date.now() })) : [];
       const newFollows = viewerId ? (res.following ?? []).map((targetId: string) => ({ followerId: viewerId, targetId })) : [];
 
+      let users = mergeUsers(((res.profiles ?? []) as ServerUser[]).map(toUser));
+      if (viewerId) {
+        // Guarantee the viewer exists even if listProfiles filtered them out.
+        if (!users.some((u) => u.id === viewerId)) {
+          users = [toUser({ ...(res.user as ServerUser), role: staffRole }), ...users];
+        }
+        users = users.map((u) => (u.id === viewerId ? { ...u, role: staffRole } : u));
+      }
+
       return {
         ...st,
-        users: mergeUsers(((res.profiles ?? []) as ServerUser[]).map(toUser)),
+        users,
         sessionUserId: viewerId,
         mail: (res.devInbox ?? []) as DevMail[],
         likes: newLikes,
@@ -389,6 +432,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         follows: newFollows
       };
     });
+
+    // Persist the role so reloads keep staff access instantly.
+    if (res.user) setCachedUser({ ...(res.user as ServerUser), role: staffRole });
+    else setCachedUser(null);
   }, [mutate]);
 
   useEffect(() => {
@@ -420,12 +467,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         
         setMeta({ mode: boot.mode, mail: boot.mailMode, google: boot.googleEnabled });
+        
+        // bootstrap() sends the staff role at the TOP LEVEL — keep it with the user.
+        const bootRole = (boot.role ?? "user") as User["role"];
+        if (boot.user) {
+          setCachedUser({ ...(boot.user as ServerUser), role: bootRole });
+        } else {
+          setCachedUser(null);
+        }
+        
         const bundles = await fetchAllTracks().catch(() => []);
         if (!alive) return;
 
+        let bootUsers = mergeUsers(((boot.profiles ?? []) as ServerUser[]).map(toUser));
+        if (boot.user?.id) {
+          if (!bootUsers.some((u) => u.id === boot.user.id)) {
+            bootUsers = [toUser({ ...(boot.user as ServerUser), role: bootRole }), ...bootUsers];
+          }
+          bootUsers = bootUsers.map((u) => (u.id === boot.user.id ? { ...u, role: bootRole } : u));
+        }
+
         const base: State = {
           ...seeded, prefs,
-          users: mergeUsers(((boot.profiles ?? []) as ServerUser[]).map(toUser)),
+          users: bootUsers,
           sessionUserId: boot.user?.id ?? null,
           mail: (boot.devInbox ?? []) as DevMail[]
         };
@@ -599,6 +663,7 @@ const publishToServer = async (localId: string, input: TrackInput, mode: "create
       })();
     },
     logout() {
+      setCachedUser(null); // Clear the cached user immediately
       mutate((st) => ({ ...st, sessionUserId: null, likes: [], saves: [], follows: [] }));
       void api("/api/auth/logout", { method: "POST", body: "{}" }).then(() => refreshAuth());
     },

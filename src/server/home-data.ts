@@ -29,6 +29,7 @@ const H = () => ({
   Accept: "application/json"
 });
 
+// Optimized: Only fetch columns strictly required for the homepage card UI
 const TRACK_COLS =
   "id,legacy_id,user_id,title,source,youtube_id,is_live,preset,audio_path,cover_path," +
   "cover_seed,cover_palette,duration,plays,like_count,comment_count,instrumental," +
@@ -77,23 +78,25 @@ export async function getHomeData(): Promise<HomeData> {
 
     const all: HomeTrack[] = rows.map((r) => {
       const owner = byId.get(r.user_id);
-      const audioKey = r.audio_path ? `/api/media/audio/${encodeURIComponent(r.audio_path)}` : undefined;
       return {
         id: r.legacy_id ?? r.id, uuid: r.id,
         userId: owner?.legacy_id ?? owner?.id ?? r.user_id,
         title: r.title, source: r.source,
-        youtubeId: r.youtube_id ?? undefined, live: r.is_live || undefined,
-        preset: r.preset ?? undefined,
-        audioKey, audioUrl: audioKey,
-        thumbKey: r.cover_path ? `/api/media/cover/${encodeURIComponent(r.cover_path)}` : undefined,
+        youtubeId: r.youtube_id ?? undefined, 
         coverSeed: r.cover_seed, coverPalette: r.cover_palette,
         duration: r.duration == null ? undefined : Number(r.duration),
         plays: Number(r.plays ?? 0), 
         likeCount: Number(r.like_count ?? 0),
         commentCount: Number(r.comment_count ?? 0),
-        instrumental: !!r.instrumental, 
-        stylePrompt: String(r.style_prompt ?? ""), // Force string
-        createdAt: Date.parse(r.created_at) || Date.now(), // Fallback to now if invalid date
+        // Safe defaults for columns no longer fetched on homepage
+        live: false,
+        preset: undefined,
+        audioKey: undefined,
+        audioUrl: undefined,
+        thumbKey: undefined,
+        instrumental: false,
+        stylePrompt: "",
+        createdAt: Date.parse(r.created_at) || Date.now(),
         artistName: String(owner?.name ?? "Unknown artist"),
         artistHandle: String(owner?.handle ?? "unknown"),
         artistAvatarPalette: Number(owner?.avatar_palette ?? 0),

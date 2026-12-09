@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Search, Music2, Wand2, Headphones, TrendingUp, Users } from "lucide-react";
+import { Search, Music2, Wand2, Headphones, TrendingUp, Users, X, ArrowRight, Play } from "lucide-react";
 import { pageMetadata, ogImageUrl, itemListJsonLd, breadcrumbJsonLd, jsonLdScript, SITE } from "@/lib/seo";
 import { avatarUrl, coverUrl } from "@/lib/covers";
 import { ytThumb } from "@/lib/youtube";
@@ -26,7 +26,15 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
   });
 }
 
-export default async function DiscoverPage({ searchParams }: { searchParams: Promise<{ tag?: string; q?: string; sort?: string; page?: string }> }) {
+export default async function DiscoverPage({ searchParams }: { searchParams: Promise<{ 
+  tag?: string; 
+  q?: string; 
+  sort?: string; 
+  page?: string;
+  source?: string;
+  type?: string;
+  duration?: string;
+}> }) {
   const sp = await searchParams;
   const activeTag = (sp.tag ?? "").trim().toLowerCase();
   const needle = (sp.q ?? "").trim();
@@ -64,6 +72,9 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
     if (activeTag) p.set("tag", activeTag);
     if (needle) p.set("q", needle);
     if (sort !== "new") p.set("sort", sort);
+    if (sp.source) p.set("source", sp.source);
+    if (sp.type) p.set("type", sp.type);
+    if (sp.duration) p.set("duration", sp.duration);
     for (const [k, v] of Object.entries(patch)) { if (v) p.set(k, v); else p.delete(k); }
     const s = p.toString();
     return s ? `/discover?${s}` : "/discover";
@@ -85,13 +96,93 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
         </div>
       </header>
 
-      <form className="seo-search" action="/discover" method="get" role="search">
-        <Search size={17} />
-        <input name="q" defaultValue={needle} placeholder="Search titles, artists, prompts, lyrics…" aria-label="Search the catalog" />
+      <form className="seo-search enhanced" action="/discover" method="get" role="search">
+        <Search size={17} className="search-icon" />
+        <div className="search-input-wrapper">
+          <input 
+            name="q" 
+            defaultValue={needle} 
+            placeholder="Search tracks, artists, styles, moods..." 
+            aria-label="Search the catalog"
+            autoComplete="off"
+          />
+          {needle && (
+            <a href={href({ q: undefined })} className="search-clear" aria-label="Clear search">
+              <X size={16} />
+            </a>
+          )}
+        </div>
         {activeTag && <input type="hidden" name="tag" value={activeTag} />}
-        <button className="btn btn-brand btn-sm" type="submit">Search</button>
+        <button className="btn btn-brand btn-sm" type="submit">
+          <Search size={14} />
+          <span>Search</span>
+        </button>
       </form>
+      
+      {needle && (
+        <div className="search-results-summary">
+          <span>Found <strong>{rows.length}</strong> result{rows.length !== 1 ? 's' : ''} for "<em>{needle}</em>"</span>
+          <a href="/discover" className="clear-search">Clear search</a>
+        </div>
+      )}
 
+      <div className="advanced-filters">
+        <div className="filter-group">
+          <label className="filter-label">Source</label>
+          <div className="filter-chips">
+            {(['all', 'youtube', 'upload', 'synth'] as const).map((src) => {
+              const isActive = !sp.source || sp.source === src;
+              return (
+                <Link 
+                  key={src}
+                  className={`chip ${isActive ? 'active' : ''}`}
+                  href={href({ source: src === 'all' ? undefined : src })}
+                >
+                  {src === 'youtube' ? '📺 YouTube' : src === 'upload' ? '⬆️ Uploaded' : src === 'synth' ? '🎹 Synth' : 'All'}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+        
+        <div className="filter-group">
+          <label className="filter-label">Type</label>
+          <div className="filter-chips">
+            {(['all', 'vocal', 'instrumental'] as const).map((type) => {
+              const isActive = !sp.type || sp.type === type;
+              return (
+                <Link 
+                  key={type}
+                  className={`chip ${isActive ? 'active' : ''}`}
+                  href={href({ type: type === 'all' ? undefined : type })}
+                >
+                  {type === 'vocal' ? '🎤 Vocal' : type === 'instrumental' ? '🎵 Instrumental' : 'All'}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+        
+        <div className="filter-group">
+          <label className="filter-label">Duration</label>
+          <div className="filter-chips">
+            {(['all', 'short', 'medium', 'long'] as const).map((dur) => {
+              const isActive = !sp.duration || sp.duration === dur;
+              const labels = { all: 'All', short: '< 2 min', medium: '2-5 min', long: '> 5 min' };
+              return (
+                <Link 
+                  key={dur}
+                  className={`chip ${isActive ? 'active' : ''}`}
+                  href={href({ duration: dur === 'all' ? undefined : dur })}
+                >
+                  {labels[dur]}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+      
       <nav className="seo-facets" aria-label="Filter by style">
         <Link className={`chip${!activeTag && !needle ? " active" : ""}`} href="/discover">All</Link>
         {tags.map(([tag, count]) => (
@@ -161,15 +252,72 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
         </div>
       )}
 
-      <section className="seo-section" id="artists">
-        <h2 className="section-title"><Users size={18} />Artists in the catalog</h2>
-        <div className="seo-artists">
-          {artists.map(([id, a]) => (
-            <Link key={id} href={`/profile/${a.handle}`} className="seo-artist-card">
-              <img src={avatarUrl(a.name, a.palette)} alt={a.name} width={52} height={52} />
-              <div><strong>{a.name}</strong><em>@{a.handle} · {a.tracks} track{a.tracks === 1 ? "" : "s"}</em><p>{a.bio}</p></div>
-            </Link>
-          ))}
+      <section className="seo-section enhanced" id="artists">
+        <div className="section-header">
+          <h2 className="section-title">
+            <Users size={18} />
+            <span>Artists in the catalog</span>
+          </h2>
+          <Link href="/discover/artists" className="view-all-link">
+            View all <ArrowRight size={14} />
+          </Link>
+        </div>
+        
+        <div className="artists-showcase">
+          {/* Top Artists by Plays */}
+          <div className="artist-category">
+            <h3 className="category-title">
+              <TrendingUp size={16} />
+              Most Played
+            </h3>
+            <div className="artist-grid featured">
+              {artists
+                .sort((a, b) => {
+                  const aPlays = entries.filter(e => e.userId === a[0]).reduce((sum, e) => sum + e.plays, 0);
+                  const bPlays = entries.filter(e => e.userId === b[0]).reduce((sum, e) => sum + e.plays, 0);
+                  return bPlays - aPlays;
+                })
+                .slice(0, 3)
+                .map(([id, a]) => {
+                  const artistTracks = entries.filter(e => e.userId === id);
+                  const totalPlays = artistTracks.reduce((sum, e) => sum + e.plays, 0);
+                  return (
+                    <Link key={id} href={`/profile/${a.handle}`} className="artist-card featured">
+                      <div className="artist-avatar-ring">
+                        <img src={avatarUrl(a.name, a.palette)} alt={a.name} />
+                      </div>
+                      <div className="artist-info">
+                        <strong>{a.name}</strong>
+                        <em>@{a.handle}</em>
+                        <div className="artist-stats">
+                          <span><Play size={12} fill="currentColor" />{formatCount(totalPlays)}</span>
+                          <span><Music2 size={12} />{a.tracks}</span>
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })}
+            </div>
+          </div>
+          
+          {/* Prolific Artists */}
+          <div className="artist-category">
+            <h3 className="category-title">
+              <Music2 size={16} />
+              Most Prolific
+            </h3>
+            <div className="artist-grid">
+              {artists.slice(0, 6).map(([id, a]) => (
+                <Link key={id} href={`/profile/${a.handle}`} className="artist-card">
+                  <img src={avatarUrl(a.name, a.palette)} alt={a.name} width={48} height={48} />
+                  <div className="artist-info">
+                    <strong>{a.name}</strong>
+                    <em>{a.tracks} track{a.tracks !== 1 ? 's' : ''}</em>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 

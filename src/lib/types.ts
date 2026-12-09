@@ -1,6 +1,8 @@
 export type Source = "upload" | "youtube";
 export type PresetName = "synthwave" | "lofi" | "ambient";
 
+export type UserRole = "user" | "creator" | "moderator" | "admin";
+
 export interface User {
   id: string;
   name: string;
@@ -12,7 +14,11 @@ export interface User {
   bio: string;
   avatarPalette: number;
   createdAt: number;
+  role?: UserRole;
 }
+
+export const isStaff = (u?: { role?: UserRole } | null): boolean =>
+  u?.role === "admin" || u?.role === "moderator";
 
 export interface Track {
   id: string;

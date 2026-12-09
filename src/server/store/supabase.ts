@@ -205,7 +205,8 @@ export function createSupabaseRepo(): Repo {
         cover_path: input.cover_path ?? null, cover_seed: input.cover_seed, cover_palette: input.cover_palette,
         background: input.background, style_prompt: input.style_prompt, lyrics: input.lyrics,
         instrumental: input.instrumental, duration: input.duration ?? null, plays: input.plays ?? 0,
-        rights_attested: true, created_at: created, published_at: input.published_at ?? created
+        rights_attested: true, created_at: created, published_at: input.published_at ?? created,
+        parent_track_id: (input as any).parent_track_id ?? null // Support for Remixes
       });
     },
     async findTrackById(id) { return selectOne<TrackRow>("tracks", { id: eq(id) }); },
@@ -222,7 +223,7 @@ export function createSupabaseRepo(): Repo {
     async listPublicTracks(limit) {
       return (await call("tracks", "GET", { filters: PUBLIC, order: ORDER.new, limit })) as TrackRow[];
     },
-        async allPublicTracks(limit) {
+    async allPublicTracks(limit) {
       return (await call("tracks", "GET", { filters: PUBLIC, order: ORDER.new, limit })) as TrackRow[];
     },
 
@@ -232,7 +233,6 @@ export function createSupabaseRepo(): Repo {
 
     async commentsByIds(ids) {
       if (!ids.length) return [];
-      // No deleted_at filter — moderation needs to see removed comments.
       return (await call("comments", "GET", { filters: { id: inList(ids) }, limit: 1000 })) as CommentRow[];
     },
 
@@ -326,14 +326,12 @@ export function createSupabaseRepo(): Repo {
         const table = query.view === "saved" ? "saves" : query.view === "liked" ? "likes" : "follows";
         const key = query.view === "following" ? "target_id" : "track_id";
         const who = query.view === "following" ? "follower_id" : "user_id";
-        const rows = (await call(table, "GET", { select: key, filters: { [who]: eq(query.viewerId) }, limit: 5000
-})) as Record<string, string>[];
+        const rows = (await call(table, "GET", { select: key, filters: { [who]: eq(query.viewerId) }, limit: 5000 })) as Record<string, string>[];
         const ids = rows.map((r) => r[key]);
         if (!ids.length) return { items: [], nextCursor: null, hasMore: false };
         filters[query.view === "following" ? "user_id" : "id"] = inList(ids);
       }
 
-      // Genre/Mood filtering via track_tags
       if (query.genre || query.mood) {
         const tags: string[] = [];
         if (query.genre) tags.push(query.genre.toLowerCase());
@@ -348,7 +346,6 @@ export function createSupabaseRepo(): Repo {
         const trackIds = [...new Set(tagRows.map((r) => r.track_id))];
         if (!trackIds.length) return { items: [], nextCursor: null, hasMore: false };
         
-        // If we already have an ID filter, intersect; otherwise set it
         if (filters.id) {
           const existingIds = filters.id.replace(/^in\.\((.*)\)$/, "$1").split(",").map(s => s.replace(/"/g, ""));
           const intersection = existingIds.filter(id => trackIds.includes(id));
@@ -383,8 +380,7 @@ export function createSupabaseRepo(): Repo {
       if (groups.length === 1) filters.or = groups[0];
       else if (groups.length > 1) filters.and = `(${groups.join(",")})`;
 
-      const rows = (await call("tracks", "GET", { filters, order: ORDER[query.sort], limit: query.limit + 1 })) as
-TrackRow[];
+      const rows = (await call("tracks", "GET", { filters, order: ORDER[query.sort], limit: query.limit + 1 })) as TrackRow[];
       const hasMore = rows.length > query.limit;
       const page = hasMore ? rows.slice(0, query.limit) : rows;
       const last = page[page.length - 1];
@@ -398,6 +394,12 @@ TrackRow[];
     async tracksByUser(userId) {
       return (await call("tracks", "GET", { filters: { user_id: eq(userId), deleted_at: NULL }, order: "created_at.desc", limit: 500 })) as TrackRow[];
     },
+    
+    // ── ADDED FOR LIBRARY PAGE ──
+    async playlistsByUser(userId: string) {
+      return (await call("playlists", "GET", { filters: { user_id: eq(userId) }, order: "created_at.desc", limit: 500 })) as any[];
+    },
+
     async incrementPlays(id, by) {
       try {
         const res = await fetch(`${rest()}/rpc/increment_plays`, {

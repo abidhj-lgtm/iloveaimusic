@@ -27,6 +27,7 @@ const storagePath = z.string().trim().max(200).regex(/^[a-zA-Z0-9._/-]+$/, "Inva
 const trackBase = z.object({
   title: z.string().trim().min(1, "Every track needs a name.").max(120),
   source: z.enum(["upload", "youtube"]),
+  parentTrackId: z.string().trim().max(80).optional(), // <-- ADDED FOR REMIXES
   youtubeId: youtubeId.optional(),
   live: z.boolean().optional(),
   preset: z.enum(["synthwave", "lofi", "ambient"]).optional(),

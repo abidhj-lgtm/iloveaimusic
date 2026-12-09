@@ -126,6 +126,7 @@ export interface StoredFile { path: string; mime: string; bytes: number }
 export interface Repo {
   getMeta(key: string): Promise<Record<string, unknown> | null>;
   setMeta(key: string, value: Record<string, unknown>): Promise<void>;
+  playlistsByUser(userId: string): Promise<any[]>;
 
   listProfiles(): Promise<ProfileRow[]>;
   profilesByIds(ids: string[]): Promise<ProfileRow[]>;
