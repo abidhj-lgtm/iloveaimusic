@@ -8,6 +8,7 @@ import { useStore, useToast } from "@/lib/store";
 import { CompactCard, EmptyState } from "@/components/track-card";
 import { Modal, Field } from "@/components/ui";
 import { PALETTES } from "@/lib/covers";
+import { formatCount, formatDuration } from "@/lib/utils";
 
 export function ProfileActions({ handle }: { handle: string }) {
   const { state, currentUser, isFollowing, toggleFollow } = useStore();
@@ -103,6 +104,49 @@ export function ProfileCollections({ handle }: { handle: string }) {
         <div className="grid3">{list.map((t) => <CompactCard key={t.id} track={t} queue={list.map((x) => x.id)} />)}</div>
       )}
     </section>
+  );
+}
+
+export function TrackRelatedSidebar({ related, currentArtistHandle }: { related: any[]; currentArtistHandle: string }) {
+  if (!related || related.length === 0) return null;
+
+  return (
+    <div className="related-sidebar-list">
+      {related.map((t) => (
+        <SidebarTrackCard key={t.id} track={t} artistHandle={currentArtistHandle} />
+      ))}
+    </div>
+  );
+}
+
+function SidebarTrackCard({ track, artistHandle }: { track: any; artistHandle: string }) {
+  const player = usePlayer();
+  const { userById, likeCount } = useStore();
+  const { src, fallback } = useTrackThumb(track);
+  const artist = userById(track.userId);
+  const isThis = player.track?.id === track.id;
+  
+  // Safely generate the SEO-friendly URL
+  const safeSlug = track.slug || track.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const trackUrl = `/${artistHandle || 'unknown'}/${safeSlug}`;
+
+  return (
+    <Link href={trackUrl} className="sidebar-track-card">
+      <div className="sidebar-track-thumb">
+        <SmartImg src={src} fallback={fallback} alt="" className="sidebar-thumb-img" />
+        {track.duration && <span className="sidebar-track-dur">{formatDuration(track.duration)}</span>}
+        {isThis && player.playing && <span className="sidebar-playing-indicator">Playing</span>}
+      </div>
+      <div className="sidebar-track-info">
+        <h4 className="sidebar-track-title">{track.title}</h4>
+        <p className="sidebar-track-artist">{artist?.name || 'Unknown Artist'}</p>
+        <div className="sidebar-track-meta">
+          <span>{formatCount(likeCount(track))} likes</span>
+          <span>·</span>
+          <span>{formatCount(track.plays)} plays</span>
+        </div>
+      </div>
+    </Link>
   );
 }
 

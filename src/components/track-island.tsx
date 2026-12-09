@@ -13,7 +13,7 @@ import { useTrackThumb, SourceBadge, LyricsView, CommentsPanel, CompactCard } fr
 import { Avatar, SmartImg, CopyButton, ConfirmDialog, EmptyState } from "@/components/ui";
 import { ytEmbed } from "@/lib/youtube";
 import { AddToPlaylistButton } from "@/components/playlist-ui";
-import { copyText, blip, formatCount, timeAgo } from "@/lib/utils";
+import { copyText, blip, formatCount, formatDuration, timeAgo } from "@/lib/utils";
 
 function useGate() {
   const { currentUser } = useStore();
@@ -141,9 +141,9 @@ export function TrackCoverIsland({ trackId }: { trackId: string }) {
   const playing = isThis && player.playing;
   const related = state.tracks.filter((t) => t.userId === track.userId && t.id !== track.id).map((t) => t.id);
   return (
-        <div className={`hero-cover${playing ? " spinning-glow" : ""}`}>
-          <SmartImg src={src} fallback={fallback} alt={`Cover art for ${track.title}`} className="hero-cover-img" priority sizes="50vw" width={640} height={640} />
-          <button className="hero-play" onClick={() => (isThis ? player.toggle() : player.playTrack(track, [track.id, ...related]))} aria-label={playing ? "Pause" : "Play"}>
+    <div className={`hero-cover${playing ? " spinning-glow" : ""}`}>
+      <SmartImg src={src} fallback={fallback} alt={`Cover art for ${track.title}`} className="hero-cover-img" priority sizes="50vw" width={640} height={640} />
+      <button className="hero-play" onClick={() => (isThis ? player.toggle() : player.playTrack(track, [track.id, ...related]))} aria-label={playing ? "Pause" : "Play"}>
         {isThis && player.buffering ? <Loader2 size={30} className="spin" /> : playing ? <Pause size={30} fill="currentColor" /> : <Play size={30} fill="currentColor" className="nudge" />}
       </button>
       {track.live && <span className="live-badge corner"><i />LIVE</span>}
@@ -176,15 +176,12 @@ export function TrackEmbed({ trackId, youtubeId }: { trackId: string; youtubeId:
         },
         events: {
           onStateChange: (event: any) => {
-            // YT.PlayerState.PLAYING is 1
             if (event.data === 1 && !hasCountedRef.current) {
               hasCountedRef.current = true;
-              // Trigger the website's play count asynchronously
               import("@/lib/analytics-client").then(({ trackPlay }) => {
                 trackPlay(trackId, "youtube_embed");
               });
             }
-            // If paused (2) or ended (0), reset the counter so a replay counts again
             if (event.data === 2 || event.data === 0) {
               hasCountedRef.current = false;
             }
@@ -215,7 +212,6 @@ export function TrackEmbed({ trackId, youtubeId }: { trackId: string; youtubeId:
     };
   }, [youtubeId, trackId]);
 
-  // Sync with the main player: if the main dock is playing this track, pause the embed to avoid double audio
   useEffect(() => {
     if (active && ytPlayerRef.current) {
       try { ytPlayerRef.current.pauseVideo(); } catch {}
@@ -261,6 +257,50 @@ export function TrackRelated({ trackId }: { trackId: string }) {
 
 export function TrackPromptCopy({ prompt }: { prompt: string }) {
   return <CopyButton text={prompt} label="Copy prompt" />;
+}
+
+// ── YouTube-style Sidebar Components ──
+
+export function TrackRelatedSidebar({ related, currentArtistHandle }: { related: any[]; currentArtistHandle: string }) {
+  if (!related || related.length === 0) return null;
+
+  return (
+    <div className="related-sidebar-list">
+      {related.map((t) => (
+        <SidebarTrackCard key={t.id} track={t} artistHandle={currentArtistHandle} />
+      ))}
+    </div>
+  );
+}
+
+function SidebarTrackCard({ track, artistHandle }: { track: any; artistHandle: string }) {
+  const player = usePlayer();
+  const { userById, likeCount } = useStore();
+  const { src, fallback } = useTrackThumb(track);
+  const artist = userById(track.userId);
+  const isThis = player.track?.id === track.id;
+  
+  const safeSlug = track.slug || track.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const trackUrl = `/${artistHandle || 'unknown'}/${safeSlug}`;
+
+  return (
+    <Link href={trackUrl} className="sidebar-track-card">
+      <div className="sidebar-track-thumb">
+        <SmartImg src={src} fallback={fallback} alt="" className="sidebar-thumb-img" />
+        {track.duration && <span className="sidebar-track-dur">{formatDuration(track.duration)}</span>}
+        {isThis && player.playing && <span className="sidebar-playing-indicator">Playing</span>}
+      </div>
+      <div className="sidebar-track-info">
+        <h4 className="sidebar-track-title">{track.title}</h4>
+        <p className="sidebar-track-artist">{artist?.name || 'Unknown Artist'}</p>
+        <div className="sidebar-track-meta">
+          <span>{formatCount(likeCount(track))} likes</span>
+          <span>·</span>
+          <span>{formatCount(track.plays)} plays</span>
+        </div>
+      </div>
+    </Link>
+  );
 }
 
 /** Renders tracks that exist only in this browser (created after the demo seed). */
