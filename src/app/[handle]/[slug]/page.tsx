@@ -70,7 +70,11 @@ export async function generateMetadata({ params }: { params: Promise<{ handle: s
   if (!profile) return pageMetadata({ title: "Track", description: `Listen to AI-generated music on ${SITE.name}.`, path: `/track/not-found`, noindex: true });
   
   const tracks = await repo.tracksByUser(profile.id);
-  const track = tracks.find((t) => (t.slug && t.slug === slug) || t.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') === slug);
+  const track = tracks.find((t) => {
+    const safeTitle = t.title || "track";
+    const safeSlug = t.slug || safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    return safeSlug === slug;
+  });
   if (!track) return pageMetadata({ title: "Track", description: `Listen to AI-generated music on ${SITE.name}.`, path: `/track/not-found`, noindex: true });
 
   const data = await load(track.legacy_id ?? track.id);
@@ -151,6 +155,10 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
       }));
     }
   } catch { /* keep empty */ }
+
+  // Define canonicalSlug safely for the breadcrumbs and JSON-LD
+  const safeTitle = t.title || "track";
+  const canonicalSlug = t.slug || safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
   const crumbs = [
     { name: "Home", path: "/" }, { name: "Discover", path: "/discover" },

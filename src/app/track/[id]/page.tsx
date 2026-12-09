@@ -17,8 +17,9 @@ export default async function OldTrackRedirect({ params }: { params: Promise<{ i
   const profile = await repo.findProfileById(track.user_id);
   if (!profile) return notFound();
 
-  // Generate the new canonical URL
-  const slug = track.slug || track.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  // Generate the new canonical URL (safely)
+  const safeTitle = track.title || "track";
+  const slug = track.slug || safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const newUrl = `/${profile.handle}/${slug}`;
 
   // 308 Permanent Redirect
