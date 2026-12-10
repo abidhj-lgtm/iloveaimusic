@@ -125,7 +125,6 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
 
   if (!track || track.deleted_at) return notFound();
 
-  // Reuse existing load logic with the resolved public ID
   const publicId = track.legacy_id ?? track.id;
   const data = await load(publicId);
   if (!data) return <TrackClientOnly trackId={publicId} />;
@@ -148,7 +147,7 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
       const rows = await repo.tracksByUser(ownerRow.id);
       related = rows.filter((r) => (r.legacy_id ?? r.id) !== t.id).slice(0, 10).map((r) => ({
         id: r.legacy_id ?? r.id,
-        slug: r.slug, // Added for SEO-friendly URLs
+        slug: r.slug,
         userId: artist.id,
         title: r.title,
         source: r.source,
@@ -167,7 +166,6 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
     }
   } catch { /* keep empty */ }
 
-  // Define canonicalSlug safely for the breadcrumbs and JSON-LD
   const safeTitle = t.title || "track";
   const canonicalSlug = t.slug || safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -176,10 +174,18 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
     { name: artist.name, path: `/profile/${artist.handle}` }, { name: t.title, path: `/${artist.handle}/${canonicalSlug}` }
   ];
 
-    return (
+  const isYouTube = t.source === "youtube" && !!t.youtubeId;
+
+  return (
     <div className="detail-page">
+      {/* ── FULL-WIDTH YOUTUBE HERO (sits outside the grid) ── */}
+      {isYouTube && (
+        <div className="hero-youtube-full fade-up">
+          <TrackEmbed trackId={t.id} youtubeId={t.youtubeId!} />
+        </div>
+      )}
+
       <div className="track-layout">
-        
         {/* ── LEFT COLUMN: Main Content ── */}
         <div className="track-main">
           <nav className="seo-crumbs" aria-label="Breadcrumb">
@@ -190,7 +196,7 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
           </nav>
 
           <article className="track-hero fade-up">
-            <TrackCoverIsland trackId={t.id} />
+            {!isYouTube && <TrackCoverIsland trackId={t.id} />}
             <div className="hero-info">
               <div className="hero-badges">
                 <span className={`src-badge ${t.source === "youtube" ? "yt" : t.preset ? "gen" : "up"}`}>
@@ -213,24 +219,13 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
 
               {t.background && <p className="seo-lead">{t.background.split(". ")[0]}.</p>}
               <TrackActions trackId={t.id} />
-
-              <dl className="seo-facts">
-                <div><dt>Artist</dt><dd><Link href={`/profile/${artist.handle}`}>{artist.name}</Link></dd></div>
-                <div><dt>Published</dt><dd><time dateTime={new Date(t.createdAt).toISOString()}>{absoluteDate(t.createdAt)}</time></dd></div>
-                <div><dt>Source</dt><dd>{t.source === "youtube" ? "YouTube embed" : t.preset ? "Browser-synthesized audio" : "Direct upload"}</dd></div>
-                {isoDuration(t.duration) && <div><dt>Duration</dt><dd>{formatDuration(t.duration)}</dd></div>}
-                <div><dt>Plays</dt><dd>{formatCount(t.plays)}</dd></div>
-                {finishRate && finishRate.plays >= 10 && finishRate.finish_pct !== null && (
-                  <div><dt>Finish Rate</dt><dd><span className="finish-badge" title={`${finishRate.r100} of ${finishRate.plays} listeners finished this track`}><Activity size={12} /> {finishRate.finish_pct.toFixed(0)}% finish</span></dd></div>
-                )}
-                <div><dt>Likes</dt><dd>{formatCount(likeCount)}</dd></div>
-                <div><dt>Lyrics</dt><dd>{t.instrumental ? "Instrumental" : "Full lyrics published"}</dd></div>
-              </dl>
+              
+              {/* ── Comments moved here for better engagement ── */}
+              <div style={{ marginTop: "24px" }}>
+                <TrackComments trackId={t.id} />
+              </div>
             </div>
           </article>
-
-          {t.source === "youtube" && t.youtubeId && <TrackEmbed trackId={t.id} youtubeId={t.youtubeId} />}
-          <TrackTrust trackId={t.id} title={t.title} ownerPublicId={artist.id} initialRights={rights} />
 
           {t.stylePrompt && (
             <section className="section seo-section" id="prompt">
@@ -283,7 +278,20 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
             </section>
           )}
 
-          <TrackComments trackId={t.id} />
+          <section className="seo-context">
+            <h2>About this track</h2>
+            <p>
+              <strong>{t.title}</strong> is an {t.instrumental ? "instrumental" : "AI-assisted vocal"} track published by{" "}
+              <Link href={`/profile/${artist.handle}`}>{artist.name}</Link> on {SITE.name}. The provenance panel below records the
+              licence, the AI tool used and the creator&apos;s human contribution.
+            </p>
+            <p>
+              <Link href="/discover">Browse the catalog</Link> · <Link href="/legal/dmca">Copyright &amp; takedown policy</Link> · <Link href="/create">Post your own track</Link>
+            </p>
+          </section>
+
+          {/* ── Rights & Provenance (moved to bottom) ── */}
+          <TrackTrust trackId={t.id} title={t.title} ownerPublicId={artist.id} initialRights={rights} />
         </div>
 
         {/* ── RIGHT COLUMN: Suggested Tracks (Sidebar) ── */}
@@ -291,7 +299,6 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
           <h3 className="sidebar-title">Up next</h3>
           <TrackRelatedSidebar related={related} currentArtistHandle={artist.handle} />
         </aside>
-
       </div>
     </div>
   );

@@ -344,9 +344,7 @@ function CommentsPanelInner({ track, autoFocus = false }: { track: Track; autoFo
   return (
     <div className="comments-panel">
       <div className="comments-list" ref={listRef}>
-        {comments.length === 0 ? (
-          <div className="comments-empty"><MessageCircle size={26} /><p>No comments yet. Say something kind — or something clever.</p></div>
-        ) : comments.map((c) => {
+        {comments.length === 0 ? null : comments.map((c) => {
           const u = userById(c.userId);
           if (!u) return null;
           const mine = currentUser?.id === c.userId;

@@ -416,8 +416,8 @@ textarea::-webkit-scrollbar, .comments-list::-webkit-scrollbar, .stories::-webki
 .drawer-track-info span { font-size: 12px; color: var(--faint); }
 
 .comments-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.comments-list { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 16px; min-height: 120px; }
-.comments-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--faint); text-align: center; padding: 30px 10px; font-size: 13px; }
+.comments-list { flex: 1; overflow-y: auto; padding: 8px 20px 4px; display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+.comments-empty { display: none; }
 .comment { display: flex; gap: 10px; align-items: flex-start; animation: fadeup 0.25s both; }
 .comment-body { flex: 1; min-width: 0; }
 .comment-meta { display: flex; align-items: baseline; gap: 8px; }
@@ -428,13 +428,16 @@ textarea::-webkit-scrollbar, .comments-list::-webkit-scrollbar, .stories::-webki
 .comment-del { opacity: 0; width: 28px; height: 28px; }
 .comment:hover .comment-del { opacity: 1; }
 .comment-del:hover { color: #fb7185; }
-.composer { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--line); background: var(--surface); }
+.composer { display: flex; align-items: center; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--surface); }
 .composer input { flex: 1; padding: 10px 14px; border-radius: 999px; }
 .send-btn { color: var(--magenta); }
 .send-btn:hover { background: rgba(236, 72, 153, 0.12); color: var(--magenta); }
 .composer-gate { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--line); background: var(--surface); font-size: 13px; color: var(--muted); }
 .comments-full { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-.comments-full .comments-list { max-height: 420px; }
+.comments-full .comments-list { max-height: 420px; padding: 12px 20px 8px; }
+.comments-full .comments-list:empty + .composer,
+.comments-full .comments-list:has(.comments-empty) + .composer { padding-top: 12px; }
+.comments-full .composer { padding: 10px 20px 14px; }
 
 .toasts { position: fixed; left: 20px; bottom: calc(var(--player-h) + 18px); z-index: 80; display: flex; flex-direction: column; gap: 10px; max-width: min(400px, calc(100vw - 40px)); }
 .toast { display: flex; align-items: center; gap: 11px; padding: 13px 16px; border-radius: 14px; background: var(--overlay); border: 1px solid var(--line2); box-shadow: var(--shadow); font-size: 13.5px; font-weight: 600; animation: toastin 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
@@ -557,7 +560,7 @@ textarea::-webkit-scrollbar, .comments-list::-webkit-scrollbar, .stories::-webki
 
 /* ---------- create ---------- */
 .create-page, .profile-page { max-width: 1060px; margin: 0 auto; }
-.detail-page { max-width: 1060px; margin-left: 0; margin-right: auto; }
+.detail-page { max-width: 1520px; margin-left: 0; margin-right: auto; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
 .page-title { font-family: var(--font-display); font-weight: 700; font-size: clamp(24px, 3vw, 32px); background: linear-gradient(120deg, #f4efff 40%, #fbbf24); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .page-sub { color: var(--muted); font-size: 14px; margin-top: 6px; }
@@ -635,7 +638,15 @@ textarea::-webkit-scrollbar, .comments-list::-webkit-scrollbar, .stories::-webki
 .hero-cover-img { width: 100%; height: 100%; object-fit: cover; }
 .hero-play { position: absolute; inset: 0; margin: auto; width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; background: rgba(18, 10, 30, 0.6); backdrop-filter: blur(8px); border: 1.5px solid rgba(255, 255, 255, 0.4); color: #fff; transition: all 0.2s; box-shadow: 0 0 40px -4px rgba(236, 72, 153, 0.6); }
 .hero-play:hover { transform: scale(1.08); background: rgba(219, 39, 119, 0.7); }
-.hero-info { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding-top: 6px; }
+.hero-info { 
+  display: flex; 
+  flex-direction: column; 
+  gap: 16px; 
+  min-width: 0; 
+  padding-top: 6px; 
+  grid-column: 1 / -1; /* Forces it to span the entire grid, ignoring the empty cover column */
+  max-width: 1180px; /* Perfectly matches the width of .prose and .lyrics below */
+}
 .hero-badges { display: flex; gap: 8px; flex-wrap: wrap; }
 .hero-title { font-family: var(--font-display); font-weight: 700; font-size: clamp(24px, 3.6vw, 40px); line-height: 1.12; letter-spacing: -0.01em; overflow-wrap: anywhere; background: linear-gradient(120deg, #f4efff 55%, #f0abfc); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .artist-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
@@ -652,7 +663,16 @@ textarea::-webkit-scrollbar, .comments-list::-webkit-scrollbar, .stories::-webki
 .section { margin-bottom: 30px; scroll-margin-top: calc(var(--header-h) + 20px); }
 .section-title { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-size: 15px; font-weight: 600; letter-spacing: 0.02em; margin-bottom: 14px; color: var(--text); }
 .section-title svg { color: var(--magenta); }
-.prompt-block { display: flex; align-items: flex-start; gap: 16px; padding: 20px; border-radius: var(--radius); background: linear-gradient(135deg, rgba(124, 58, 237, 0.14), rgba(251, 191, 36, 0.07)); border: 1px solid rgba(139, 92, 246, 0.35); }
+.prompt-block { 
+  display: flex; 
+  align-items: flex-start; 
+  gap: 16px; 
+  padding: 20px; 
+  border-radius: var(--radius); 
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.14), rgba(251, 191, 36, 0.07)); 
+  border: 1px solid rgba(139, 92, 246, 0.35); 
+  max-width: 1000px; /* Matches the hero info and prose sections */
+}
 .prompt-block p { flex: 1; font-family: ui-monospace, Menlo, monospace; font-size: 13.5px; line-height: 1.8; color: var(--text); overflow-wrap: anywhere; }
 .prose { font-size: 15px; line-height: 1.85; color: var(--muted); max-width: 720px; overflow-wrap: anywhere; }
 .lyrics { display: flex; flex-direction: column; gap: 20px; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); max-width: 720px; }
@@ -661,11 +681,77 @@ textarea::-webkit-scrollbar, .comments-list::-webkit-scrollbar, .stories::-webki
 .lyric-line { font-size: 15px; line-height: 1.85; color: var(--text); overflow-wrap: anywhere; }
 .yt-embed-wrap.big { max-width: 780px; }
 
+/* ── Full-width YouTube hero (sits above the grid) ── */
+.hero-youtube-full {
+  width: 100%;
+  margin-bottom: 32px;
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: 0 30px 80px -20px rgba(239, 68, 68, 0.35);
+  border: 1px solid var(--line2);
+  background: #000;
+}
+
+.hero-youtube-full .section {
+  margin-bottom: 0;
+}
+
+.hero-youtube-full .section-title {
+  display: none;
+}
+
+.hero-youtube-full .yt-embed-wrap,
+.hero-youtube-full .yt-embed-wrap.big {
+  max-width: none;
+  aspect-ratio: 16 / 9;
+  border-radius: 22px;
+  margin: 0;
+  border: none;
+  box-shadow: none;
+}
+
+/* Hide the old inline YouTube embed style since we now use full-width */
+.hero-youtube-embed {
+  position: relative;
+  border-radius: 22px;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  box-shadow: 0 30px 80px -20px rgba(239, 68, 68, 0.35);
+  border: 1px solid var(--line2);
+  background: #000;
+}
+
+.hero-youtube-embed .yt-embed-wrap {
+  max-width: none;
+  margin: 0;
+}
+
+.hero-youtube-embed .yt-embed-wrap.big {
+  max-width: none;
+  aspect-ratio: 16 / 9;
+  border-radius: 22px;
+  margin-bottom: 0;
+}
+
+.hero-youtube-embed .section-title {
+  display: none;
+}
+
+.hero-youtube-embed .section {
+  margin-bottom: 0;
+}
+
+@media (max-width: 1100px) {
+  .hero-youtube-embed {
+    border-radius: 16px;
+  }
+}
+
 /* ── YouTube-style Track Layout ────────────────────────────── */
 .track-layout {
   display: grid;
-  grid-template-columns: 1fr 380px;
-  gap: 32px;
+  grid-template-columns: 1fr 360px; /* Gives more space to the main track content */
+  gap: 40px;
   align-items: start;
 }
 

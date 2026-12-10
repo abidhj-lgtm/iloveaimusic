@@ -11,6 +11,7 @@ import { useStore, useToast } from "@/lib/store";
 import { usePlayer } from "@/lib/player";
 import { useTrackThumb, SourceBadge, LyricsView, CommentsPanel, CompactCard } from "@/components/track-card";
 import { Avatar, SmartImg, CopyButton, ConfirmDialog, EmptyState } from "@/components/ui";
+import { ReportDialog } from "@/components/report-dialog";
 import { ytEmbed } from "@/lib/youtube";
 import { AddToPlaylistButton } from "@/components/playlist-ui";
 import { copyText, blip, formatCount, formatDuration, timeAgo } from "@/lib/utils";
@@ -81,7 +82,7 @@ export function TrackActions({ trackId }: { trackId: string }) {
           <span className="love-ico">
             <Heart size={17} fill={liked ? "currentColor" : "none"} />
           </span>
-          <span>{liked ? "Liked" : "Like"}</span>
+          <span>{liked ? "Loved" : "Love"}</span>
         </button>
         <button
           className={`btn btn-ghost icon-label save-btn${saved ? " saved" : ""}`}
@@ -109,12 +110,6 @@ export function TrackActions({ trackId }: { trackId: string }) {
             <button className="btn btn-danger-ghost icon-label" onClick={() => setConfirmDel(true)}><Trash2 size={16} /><span>Delete</span></button>
           </>
         )}
-      </div>
-
-      <div className="seo-livecounts">
-        <span><Play size={13} fill="currentColor" /><strong>{formatCount(track.plays)}</strong> plays</span>
-        <span><Heart size={13} fill="currentColor" /><strong>{formatCount(likeCount(track))}</strong> likes</span>
-        <span><MessageCircle size={13} /><strong>{store.commentsFor(track.id).length}</strong> comments</span>
       </div>
 
       <ConfirmDialog
@@ -300,6 +295,29 @@ function SidebarTrackCard({ track, artistHandle }: { track: any; artistHandle: s
         </div>
       </div>
     </Link>
+  );
+}
+
+export function ReportTrackButton({ trackId, trackTitle }: { trackId: string; trackTitle: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button 
+        className="btn btn-ghost btn-sm" 
+        onClick={() => setOpen(true)}
+        style={{ flexShrink: 0 }}
+      >
+        Report this track
+      </button>
+      {open && typeof window !== "undefined" && (
+        <ReportDialog 
+          open={open} 
+          onClose={() => setOpen(false)} 
+          trackId={trackId} 
+          targetLabel={trackTitle} 
+        />
+      )}
+    </>
   );
 }
 
