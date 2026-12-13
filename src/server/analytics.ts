@@ -145,6 +145,18 @@ export async function recordTrackView(
     if (req.headers.get("dnt") === "1") return;
 
     const info = getVisitorInfo(req, `/track/${trackId}`);
+
+    // 🛡️ BLOCK KNOWN BOTS & SCRAPERS
+    const botPatterns = /bot|crawler|spider|scraper|curl|wget|python-requests|go-http-client|java|facebookexternalhit|twitterbot|linkedinbot/i;
+    if (botPatterns.test(info.ua)) {
+      return; // Silently ignore bot traffic
+    }
+
+    // 🛡️ BLOCK EMPTY OR SUSPICIOUS USER AGENTS
+    if (info.ua.length < 10 || info.ua === "unknown") {
+      return;
+    }
+
     const vid = viewerId && UUID_RE.test(viewerId) ? viewerId : await resolveViewerId(req);
 
     // Exclude admin and moderator views from analytics
@@ -186,6 +198,18 @@ export async function recordProfileView(
     if (req.headers.get("dnt") === "1") return;
 
     const info = getVisitorInfo(req, `/profile/${profileId}`);
+
+    // 🛡️ BLOCK KNOWN BOTS & SCRAPERS
+    const botPatterns = /bot|crawler|spider|scraper|curl|wget|python-requests|go-http-client|java|facebookexternalhit|twitterbot|linkedinbot/i;
+    if (botPatterns.test(info.ua)) {
+      return; // Silently ignore bot traffic
+    }
+
+    // 🛡️ BLOCK EMPTY OR SUSPICIOUS USER AGENTS
+    if (info.ua.length < 10 || info.ua === "unknown") {
+      return;
+    }
+
     const vid = viewerId && UUID_RE.test(viewerId) ? viewerId : await resolveViewerId(req);
 
     // Exclude admin and moderator views from analytics

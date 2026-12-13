@@ -289,7 +289,7 @@ function SidebarTrackCard({ track, artistHandle }: { track: any; artistHandle: s
         <h4 className="sidebar-track-title">{track.title}</h4>
         <p className="sidebar-track-artist">{artist?.name || 'Unknown Artist'}</p>
         <div className="sidebar-track-meta">
-          <span>{formatCount(likeCount(track))} likes</span>
+          <span>{formatCount(likeCount(track))} loves</span>
           <span>·</span>
           <span>{formatCount(track.plays)} plays</span>
         </div>

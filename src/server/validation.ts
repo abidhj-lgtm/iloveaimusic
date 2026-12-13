@@ -5,7 +5,12 @@ export const emailSchema = z.string().trim().toLowerCase().min(5).max(160).email
 export const passwordSchema = z.string().min(8, "Password needs at least 8 characters.").max(200);
 export const nameSchema = z.string().trim().min(2, "Artist name needs at least 2 characters.").max(40);
 
-export const signupSchema = z.object({ name: nameSchema, email: emailSchema, password: passwordSchema });
+export const signupSchema = z.object({ 
+  name: nameSchema, 
+  email: emailSchema, 
+  password: passwordSchema,
+  turnstileToken: z.string().optional() // Allows the CAPTCHA token to pass validation
+});
 export const loginSchema = z.object({ email: emailSchema, password: z.string().min(1, "Enter your password.").max(200) });
 export const emailOnlySchema = z.object({ email: emailSchema });
 export const tokenSchema = z.object({ token: z.string().trim().min(10).max(200) });
