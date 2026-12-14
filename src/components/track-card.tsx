@@ -529,7 +529,7 @@ export function CommentsDrawer({ track, onClose }: { track: Track | null; onClos
   );
 }
 
-function TrackCardInner({ track, queue, index = 0, highlight = false }: { track: Track; queue: string[]; index?: number; highlight?: boolean }) {
+function TrackCardInner({ track, queue, index = 0, highlight = false }: { track: Track; queue: Track[]; index?: number; highlight?: boolean }) {
   const store = useStore();
   const toast = useToast();
   const player = usePlayer();
@@ -563,7 +563,7 @@ function TrackCardInner({ track, queue, index = 0, highlight = false }: { track:
     if (clickTimer.current) return;
     clickTimer.current = setTimeout(() => {
       clickTimer.current = null;
-      isThis ? player.toggle() : player.playQueue([track] as any, 0);
+      isThis ? player.toggle() : player.playQueue(queue, index >= 0 ? index : 0);
     }, 230);
   };
   const onMediaDouble = () => {
@@ -623,7 +623,7 @@ function TrackCardInner({ track, queue, index = 0, highlight = false }: { track:
         </div>
 
         <div className="tcard-media" onClick={onMediaClick} onDoubleClick={onMediaDouble} role="button" tabIndex={0}
-          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); isThis ? player.toggle() : player.playTrack(track, queue); } }}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); isThis ? player.toggle() : player.playQueue(queue, index >= 0 ? index : 0); } }}
           aria-label={isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}>
           <SmartImg src={src} fallback={fallback} alt={`Cover art for ${track.title}`} className="media-img" />
           <div className="media-shade" />
@@ -632,8 +632,8 @@ function TrackCardInner({ track, queue, index = 0, highlight = false }: { track:
           </span>
           {isPlaying && <span className="media-eq"><Eq playing /></span>}
           {track.live && <span className="live-badge corner"><i />LIVE</span>}
-          {track.duration && !track.live && <span className="dur-badge">{formatDuration(track.duration)}</span>}<Link href={getTrackUrl(track, artist?.handle ?? "unknown")} className="open-link" onClick={(e) => e.stopPropagation()} aria-label="Open track page"><ArrowIcon /></Link>
-          <Link href={`/track/${track.id}`} className="open-link" onClick={(e) => e.stopPropagation()} aria-label="Open track page"><ArrowIcon /></Link>
+          {track.duration && !track.live && <span className="dur-badge">{formatDuration(track.duration)}</span>}
+          <Link href={getTrackUrl(track, artist?.handle ?? "unknown", true)} className="open-link" onClick={(e) => e.stopPropagation()} aria-label="Open track page"><ArrowIcon /></Link>
           {burst && <span className="burst"><Heart size={84} fill="currentColor" /></span>}
         </div>
 
@@ -653,7 +653,7 @@ function TrackCardInner({ track, queue, index = 0, highlight = false }: { track:
         </div>
 
         <div className="tcard-body">
-          <Link href={getTrackUrl(track, artist?.handle ?? "unknown")} className="tcard-title" prefetch={true}>{track.title}</Link>
+          <Link href={getTrackUrl(track, artist?.handle ?? "unknown", true)} className="tcard-title" prefetch={true}>{track.title}</Link>
           {track.background && (
             <p className={`tcard-bg${expanded ? "" : " clamp"}`}>
               {track.background}
@@ -662,7 +662,7 @@ function TrackCardInner({ track, queue, index = 0, highlight = false }: { track:
           )}
           <PromptChip prompt={track.stylePrompt} />
           <div className="tcard-links">
-            {!track.instrumental && track.lyrics.trim() && <Link href={`${getTrackUrl(track, artist?.handle ?? "unknown")}#lyrics`} className="lyrics-link"><Music2 size={13} />View lyrics</Link>}
+            {!track.instrumental && track.lyrics.trim() && <Link href={`${getTrackUrl(track, artist?.handle ?? "unknown", true)}#lyrics`} className="lyrics-link"><Music2 size={13} />View lyrics</Link>}
             {comments.length > 0 && <button className="comments-peek" onClick={() => setDrawer(true)}>View all {comments.length} comment{comments.length === 1 ? "" : "s"}</button>}
           </div>
         </div>
@@ -694,20 +694,21 @@ function ArrowIcon() {
   );
 }
 
-export function CompactCard({ track, queue }: { track: Track; queue: string[] }) {
+export function CompactCard({ track, queue }: { track: Track; queue: Track[] }) {
   const player = usePlayer();
   const { likeCount, userById } = useStore();
   const { src, fallback } = useTrackThumb(track);
   const artist = userById(track.userId);
   const isThis = player.track?.id === track.id;
+  const startIndex = queue.findIndex(t => t.id === track.id);
   return (
     <div className={`gcard${isThis && player.playing ? " is-playing" : ""}`}>
-      <Link href={getTrackUrl(track, artist?.handle ?? "unknown")} className="tcard-link" aria-label={track.title} prefetch={true}>
+      <Link href={getTrackUrl(track, artist?.handle ?? "unknown", true)} className="tcard-link" aria-label={track.title} prefetch={true}>
         <SmartImg src={src} fallback={fallback} alt="" className="gcard-img" />
         <span className="gcard-badge"><SourceBadge t={track} compact /></span>
       </Link>
       <div className="gcard-overlay">
-        <button className="p-play sm" onClick={() => isThis ? player.toggle() : player.playTrack(track, queue)} aria-label={`Play ${track.title}`}>
+        <button className="p-play sm" onClick={() => isThis ? player.toggle() : player.playQueue(queue, startIndex >= 0 ? startIndex : 0)} aria-label={`Play ${track.title}`}>
           {isThis && player.buffering ? <Loader2 size={16} className="spin" /> : isThis && player.playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
         </button>
         <span className="gcard-stats"><Heart size={13} fill="currentColor" />{formatCount(likeCount(track))}<Play size={12} fill="currentColor" />{formatCount(track.plays)}</span>

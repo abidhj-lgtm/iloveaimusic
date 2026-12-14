@@ -15,6 +15,7 @@ import { ReportDialog } from "@/components/report-dialog";
 import { ytEmbed } from "@/lib/youtube";
 import { AddToPlaylistButton } from "@/components/playlist-ui";
 import { copyText, blip, formatCount, formatDuration, timeAgo } from "@/lib/utils";
+import { getAutoplayEnabled } from "@/lib/autoplay";
 
 function useGate() {
   const { currentUser } = useStore();
@@ -146,7 +147,7 @@ export function TrackCoverIsland({ trackId }: { trackId: string }) {
   );
 }
 
-export function TrackEmbed({ trackId, youtubeId }: { trackId: string; youtubeId: string }) {
+export function TrackEmbed({ trackId, youtubeId, autoplay = false }: { trackId: string; youtubeId: string; autoplay?: boolean }) {
   const player = usePlayer();
   const containerRef = useRef<HTMLDivElement>(null);
   const ytPlayerRef = useRef<any>(null);
@@ -167,18 +168,35 @@ export function TrackEmbed({ trackId, youtubeId }: { trackId: string; youtubeId:
           playsinline: 1, 
           controls: 1, 
           rel: 0, 
-          modestbranding: 1 
+          modestbranding: 1,
+          autoplay: autoplay ? 1 : 0, // 🎵 Native YouTube autoplay when requested
+          mute: autoplay ? 1 : 0      // Mute on autoplay (browsers require this for autoplay to work)
         },
         events: {
+          onReady: (event: any) => {
+            // If autoplay was requested but browser blocked it, try unmuting after user interaction
+            if (autoplay) {
+              try { event.target.unMute(); } catch {}
+            }
+          },
           onStateChange: (event: any) => {
+            // 1 = Playing
             if (event.data === 1 && !hasCountedRef.current) {
               hasCountedRef.current = true;
               import("@/lib/analytics-client").then(({ trackPlay }) => {
                 trackPlay(trackId, "youtube_embed");
               });
             }
-            if (event.data === 2 || event.data === 0) {
+            // 2 = Paused
+            if (event.data === 2) {
               hasCountedRef.current = false;
+            }
+            // 0 = Ended → Auto-advance ONLY if the user has Autoplay ON
+            if (event.data === 0) {
+              hasCountedRef.current = false;
+              if (getAutoplayEnabled()) {
+                try { player.playNext(); } catch {}
+              }
             }
           }
         }

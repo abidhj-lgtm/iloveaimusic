@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { usePlayer, type PlayerEngine, type PlayerTrack } from "@/lib/player";
 import { coverUrl } from "@/lib/covers";
+import { getAutoplayEnabled } from "@/lib/autoplay";
 import FullscreenPlayer from "./fullscreen-player";
 import s from "./player-dock.module.css";
 
@@ -148,7 +149,15 @@ export default function PlayerDock() {
           onStateChange: (e: any) => {
             if (e.data === YT_STATE.PLAYING) { p.reportBuffering(false); p.reportPlaying(true); startPoll(); }
             else if (e.data === YT_STATE.PAUSED) { p.reportPlaying(false); stopPoll(); }
-            else if (e.data === YT_STATE.ENDED) { stopPoll(); p.reportPlaying(false); p.reportEnded(); }
+            else if (e.data === YT_STATE.ENDED) { 
+              stopPoll(); 
+              p.reportPlaying(false); 
+              p.reportEnded(); 
+              // 🎵 Auto-advance to next track ONLY if Autoplay is ON
+              if (getAutoplayEnabled()) {
+                p.next();
+              }
+            }
             else if (e.data === YT_STATE.BUFFERING) { p.reportBuffering(true); }
           },
           onError: () => { stopPoll(); p.reportPlaying(false); }

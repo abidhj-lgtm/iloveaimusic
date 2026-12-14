@@ -24,7 +24,8 @@ import { recordTrackView } from "@/server/analytics";
 import { headers as nextHeaders, cookies } from "next/headers";
 import type { Track, User } from "@/lib/types";
 import { SimilarTracks } from "@/components/similar-tracks";
-import { TrackAutoPlay } from "@/components/track-autoplay";
+import { TrackQueueSync } from "@/components/track-queue-sync";
+import { AutoplayToggle } from "@/components/autoplay-toggle";
 
 async function getFinishRate(trackId: string): Promise<{ finish_pct: number | null; plays: number; r100: number } | null> {
   try {
@@ -114,7 +115,16 @@ function LyricBlocks({ lyrics }: { lyrics: string }) {
 
 export default async function TrackPage({ params, searchParams }: { params: Promise<{ handle: string; slug: string }>, searchParams: Promise<{ autoplay?: string }> }) {
   const { handle, slug } = await params;
-  const { autoplay } = await searchParams;
+  
+  // Safely parse searchParams to prevent Promise rejections from crashing the page
+  let shouldAutoplay = false;
+  try {
+    const resolvedSearchParams = await searchParams;
+    shouldAutoplay = resolvedSearchParams?.autoplay === "true";
+  } catch (error) {
+    console.warn("Could not parse searchParams, defaulting autoplay to false:", error);
+  }
+  
   const repo = getRepo();
 
   const profile = await repo.findProfileByHandle(handle);
@@ -178,10 +188,20 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
 
   return (
     <div className="detail-page">
+      {/* ── QUEUE SYNC: Ensures "Up next" tracks are queued. Plays if shouldAutoplay is true. ── */}
+      {!isYouTube && (
+        <TrackQueueSync 
+          currentTrack={t} 
+          artist={artist} 
+          relatedTracks={related} 
+          shouldAutoplay={shouldAutoplay} 
+        />
+      )}
+
       {/* ── FULL-WIDTH YOUTUBE HERO (sits outside the grid) ── */}
       {isYouTube && (
         <div className="hero-youtube-full fade-up">
-          <TrackEmbed trackId={t.id} youtubeId={t.youtubeId!} />
+          <TrackEmbed trackId={t.id} youtubeId={t.youtubeId!} autoplay={shouldAutoplay} />
         </div>
       )}
 
@@ -297,6 +317,7 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
         {/* ── RIGHT COLUMN: Suggested Tracks (Sidebar) ── */}
         <aside className="track-sidebar">
           <h3 className="sidebar-title">Up next</h3>
+          <AutoplayToggle />
           <TrackRelatedSidebar related={related} currentArtistHandle={artist.handle} />
         </aside>
       </div>

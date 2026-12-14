@@ -18,6 +18,8 @@ import {
   updateFinishProgress,
   flushOnUnload
 } from "@/lib/finish-tracker";
+import { getAutoplayEnabled } from "@/lib/autoplay";
+
 
 export type PlayerSource = "upload" | "youtube" | "synth";
 export type RepeatMode = "off" | "all" | "one";
@@ -63,6 +65,7 @@ interface PlayerCtx {
   hasQueue: boolean;
   playTrack(t: PlayerTrack, startAt?: number): void;
   playQueue(tracks: PlayerTrack[], startIndex?: number, startAt?: number): void;
+  setupQueue(tracks: PlayerTrack[], startIndex?: number): void; // Loads queue without autoplay
   toggle(): void;
   next(): void;
   prev(): void;
@@ -227,8 +230,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       playInternal();
       return;
     }
-    advance(false);
-  }, [advance, playInternal, seekTo]);
+    
+    // 🎵 Auto-advance to next track ONLY if Autoplay is ON
+    if (getAutoplayEnabled()) {
+      advance(false);
+    } else {
+      // Autoplay is OFF: just stop playing and don't advance
+      setPlaying(false);
+      saveSession();
+    }
+  }, [advance, playInternal, seekTo, saveSession]);
 
   /* ── owned <audio> element for uploads ── */
 
@@ -388,13 +399,28 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const playQueue = useCallback((tracks: PlayerTrack[], startIndex = 0, startAt = 0) => {
     stopPreview();
-    stopFinishTracking(); // reset tracker from previous track
+    stopFinishTracking();
     const clean = (tracks ?? []).filter((t) => t && t.id);
     if (!clean.length) return;
     const i = Math.max(0, Math.min(startIndex, clean.length - 1));
     historyRef.current = [];
     pendingSeekRef.current = Math.max(0, startAt);
     intentRef.current = { autoplay: true, context: "player" };
+    loadSeqRef.current += 1;
+    setQueue(clean);
+    setIndex(i);
+    setLoadNonce((n) => n + 1);
+  }, []);
+
+  const setupQueue = useCallback((tracks: PlayerTrack[], startIndex = 0) => {
+    stopPreview();
+    stopFinishTracking();
+    const clean = (tracks ?? []).filter((t) => t && t.id);
+    if (!clean.length) return;
+    const i = Math.max(0, Math.min(startIndex, clean.length - 1));
+    historyRef.current = [];
+    pendingSeekRef.current = 0;
+    intentRef.current = { autoplay: false, context: "player" }; // Crucial: do not autoplay
     loadSeqRef.current += 1;
     setQueue(clean);
     setIndex(i);
@@ -555,7 +581,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<PlayerCtx>(() => ({
     ready, track, queue, index, playing, buffering, time, duration,
     volume, muted, repeat, shuffle, error, hasQueue: queue.length > 0,
-    playTrack, playQueue, toggle, next: nextAction, prev: prevAction,
+    playTrack, playQueue, setupQueue, toggle, next: nextAction, prev: prevAction,
     seek, setVolume, toggleMute, cycleRepeat, toggleShuffle,
     queueAdd, removeFromQueue, clearQueue, attachEngine,
     reportTime, reportDuration, reportPlaying, reportEnded, reportBuffering, dismissError,
