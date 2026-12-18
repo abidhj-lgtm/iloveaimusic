@@ -7,7 +7,6 @@ import { usePlayer } from "@/lib/player";
 import { toPlayerTrack } from "@/components/player/track-registry";
 import { PLAY_EVENT, type PlayRequestDetail } from "@/components/player/player-dock";
 import { trackCoverSrc, coverFallback } from "@/lib/cover-src";
-import { formatDuration } from "@/lib/utils";
 import type { HomeTrack } from "@/server/home-data";
 
 /** Desktop: 3 columns × 5 rows = 15 tracks per page. */
@@ -105,7 +104,6 @@ export function QuickPicks({ tracks }: { tracks: HomeTrack[] }) {
           const cover = trackCoverSrc(track);
           const fb = coverFallback(track);
           const palette = Number(track.coverPalette ?? 0) || 0;
-          const dur = Number(track.duration ?? 0);
 
           return (
             <article key={track.id} className={`qp-item${isPlaying ? " on" : ""}`}>
@@ -140,8 +138,6 @@ export function QuickPicks({ tracks }: { tracks: HomeTrack[] }) {
                 <span className="qp-name">{track.title || "Untitled"}</span>
                 <span className="qp-artist">{track.artistName || "Unknown artist"}</span>
               </Link>
-
-              <span className="qp-dur">{dur > 0 ? formatDuration(dur) : "--:--"}</span>
             </article>
           );
         })}
@@ -187,7 +183,7 @@ export function QuickPicks({ tracks }: { tracks: HomeTrack[] }) {
         .qp-arrow:disabled { opacity: .3; cursor: default; }
         .qp-arrow:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
 
-        /* ── Desktop: 3 columns × 5 rows ── */
+        /* ── Desktop: 3 columns × 5 rows, equal width ── */
         .qp-grid {
           display: grid;
           grid-template-columns: repeat(3, 1fr);
@@ -196,7 +192,8 @@ export function QuickPicks({ tracks }: { tracks: HomeTrack[] }) {
         }
 
         .qp-item {
-          display: flex; align-items: center; gap: 12px; min-width: 0;
+          display: flex; align-items: center; gap: 12px;
+          width: 100%; min-width: 0;
           padding: 9px 11px; border-radius: 13px;
           border: 1px solid transparent; background: transparent;
           transition: background .15s, border-color .15s;
@@ -226,6 +223,7 @@ export function QuickPicks({ tracks }: { tracks: HomeTrack[] }) {
         .qp-text {
           flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;
           text-decoration: none;
+          overflow: hidden;
         }
         .qp-name {
           font-size: 13.5px; font-weight: 750; color: #f3eeff;
@@ -235,10 +233,6 @@ export function QuickPicks({ tracks }: { tracks: HomeTrack[] }) {
         .qp-artist {
           font-size: 11.5px; font-weight: 600; color: #7a6f9c;
           white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        }
-        .qp-dur {
-          flex-shrink: 0; font-size: 11px; font-weight: 800; color: #7a6f9c;
-          font-variant-numeric: tabular-nums;
         }
 
         .qp-more {
