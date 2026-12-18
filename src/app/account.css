@@ -13,9 +13,6 @@
 .settings-foot { font-size: 12.5px; color: var(--faint); }
 .settings-foot a { color: var(--cyan); font-weight: 700; }
 
-.comment-tools { display: flex; flex-direction: column; gap: 2px; }
-.seo-sortlinks { display: flex; gap: 6px; flex-wrap: wrap; }
-.seo-pager { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 24px 0 8px; }
 .seo-pager .btn.disabled, .seo-pager .btn[aria-disabled="true"] { opacity: 0.4; pointer-events: none; }
 .mod-total { font-size: 12px; color: var(--faint); font-weight: 700; }
 .mod-stats.compact { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }

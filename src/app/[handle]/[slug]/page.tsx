@@ -216,7 +216,12 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
           </nav>
 
           <article className="track-hero fade-up">
-            {!isYouTube && <TrackCoverIsland trackId={t.id} />}
+            {/* For non-YouTube tracks: show the cover art in full-width hero style */}
+            {!isYouTube && (
+              <div className="hero-cover-full fade-up">
+                <TrackCoverIsland trackId={t.id} />
+              </div>
+            )}
             <div className="hero-info">
               <div className="hero-badges">
                 <span className={`src-badge ${t.source === "youtube" ? "yt" : t.preset ? "gen" : "up"}`}>

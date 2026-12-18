@@ -21,9 +21,17 @@ import { AddToPlaylistButton } from "./playlist-ui";
 
 
 export function useTrackThumb(t: Track): { src: string; fallback: string } {
-  const media = useMediaUrl(t.thumbKey);
+  // Check all possible fields where the uploaded thumbnail might be stored
+  const uploadedMediaKey = (t as any).thumbKey ?? (t as any).thumb_key ?? (t as any).coverPath ?? (t as any).cover_path;
+  
+  const media = useMediaUrl(uploadedMediaKey);
   const fallback = coverUrl(t.coverSeed, t.coverPalette);
-  const src = t.source === "youtube" && t.youtubeId ? ytThumb(t.youtubeId) : (media ?? fallback);
+  
+  // Prioritize: 1. YouTube Thumbnail, 2. Uploaded Media, 3. Procedural Fallback
+  const src = t.source === "youtube" && t.youtubeId 
+    ? ytThumb(t.youtubeId) 
+    : (media ?? fallback);
+    
   return { src, fallback };
 }
 
