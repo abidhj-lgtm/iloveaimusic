@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Play, ArrowDownAZ, Flame, Heart } from "lucide-react";
 import { HomeHeader } from "./home-header";
 import { FreshDropsRail } from "./fresh-drops-rail";
+import { QuickPicks } from "./quick-picks";
 import { toPlayerTrack } from "@/components/player/track-registry";
 import { PLAY_EVENT, type PlayRequestDetail } from "@/components/player/player-dock";
 import { trackMatchesMood } from "@/lib/mood-aliases";
@@ -124,16 +125,7 @@ function FilteredSections({ data }: { data: HomeData }) {
     <div style={containerStyle}>
       <HomeHeader />
 
-      {data.quickPicks.length > 0 && (
-        <section className="section">
-          <h2 style={{ fontSize: "20px", fontWeight: 800, marginBottom: "16px", color: "#f3eeff", letterSpacing: "-.02em" }}>⚡ Quick Picks</h2>
-          <div>
-            {data.quickPicks.map((track, i) => (
-              <QuickPickRow key={track.id} track={track} index={i} queue={data.quickPicks} />
-            ))}
-          </div>
-        </section>
-      )}
+      {data.quickPicks.length > 0 && <QuickPicks tracks={data.quickPicks} />}
 
       {data.fresh.length > 0 && <FreshDropsRail tracks={data.fresh} title="🆕 Fresh Drops" />}
       {data.trending.length > 0 && <FreshDropsRail tracks={data.trending} title="🔥 Trending" />}
