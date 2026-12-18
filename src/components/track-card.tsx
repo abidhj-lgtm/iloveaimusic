@@ -19,20 +19,22 @@ import { Avatar, SmartImg, Menu, Eq, ConfirmDialog, EmptyState, ErrorBoundary } 
 import { ReportDialog } from "./report-dialog";
 import { AddToPlaylistButton } from "./playlist-ui";
 import { toPlayerTrack } from "@/components/player/track-registry";
+import { uploadedCoverSrc } from "@/lib/cover-src";
 
 
 export function useTrackThumb(t: Track): { src: string; fallback: string } {
-  // Check all possible fields where the uploaded thumbnail might be stored
-  const uploadedMediaKey = (t as any).thumbKey ?? (t as any).thumb_key ?? (t as any).coverPath ?? (t as any).cover_path;
-  
-  const media = useMediaUrl(uploadedMediaKey);
+  const localKey = (t as any).thumbKey ?? (t as any).thumb_key ?? (t as any).coverPath ?? (t as any).cover_path;
+
+  // Resolves IndexedDB blobs for tracks that only exist in this browser.
+  const media = useMediaUrl(localKey);
   const fallback = coverUrl(t.coverSeed, t.coverPalette);
-  
-  // Prioritize: 1. YouTube Thumbnail, 2. Uploaded Media, 3. Procedural Fallback
-  const src = t.source === "youtube" && t.youtubeId 
-    ? ytThumb(t.youtubeId) 
-    : (media ?? fallback);
-    
+
+  // local blob → uploaded server image → YouTube thumb → procedural
+  const src =
+    media ??
+    uploadedCoverSrc(t) ??
+    (t.source === "youtube" && t.youtubeId ? ytThumb(t.youtubeId) : fallback);
+
   return { src, fallback };
 }
 

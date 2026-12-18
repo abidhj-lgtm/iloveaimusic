@@ -8,6 +8,7 @@ import { FreshDropsRail } from "./fresh-drops-rail";
 import { toPlayerTrack } from "@/components/player/track-registry";
 import { PLAY_EVENT, type PlayRequestDetail } from "@/components/player/player-dock";
 import { trackMatchesMood } from "@/lib/mood-aliases";
+import { trackCoverSrc } from "@/lib/cover-src";
 import type { HomeData, HomeTrack } from "@/server/home-data";
 
 const PAGE_SIZE = 20;
@@ -35,15 +36,9 @@ function playNow(tracks: HomeTrack[], index: number) {
   );
 }
 
-/** thumbKey may be a URL or a raw storage key — normalise both. */
-function coverSrc(t: HomeTrack): string | null {
-  const key = (t as any).thumbKey;
-  if (typeof key === "string" && key) {
-    if (/^(https?:|blob:|data:|\/)/.test(key)) return key;
-    return `/api/media/cover/${encodeURIComponent(key)}`;
-  }
-  if (t.youtubeId) return `https://img.youtube.com/vi/${t.youtubeId}/maxresdefault.jpg`;
-  return null;
+/** Uploaded cover → YouTube thumb → procedural gradient. */
+function coverSrc(t: HomeTrack): string {
+  return trackCoverSrc(t);
 }
 
 function FilteredSections({ data }: { data: HomeData }) {

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Play } from "lucide-react";
 import { toPlayerTrack } from "@/components/player/track-registry";
 import type { HomeTrack } from "@/server/home-data";
+import { trackCoverSrc } from "@/lib/cover-src";
 
 export function FreshDropsRail({ tracks, title = "🆕 Fresh Drops" }: { tracks: HomeTrack[]; title?: string }) {
   if (!tracks || tracks.length === 0) return null;
@@ -29,7 +30,7 @@ export function FreshDropsRail({ tracks, title = "🆕 Fresh Drops" }: { tracks:
       <div style={{ display: "flex", gap: "24px", overflowX: "auto", paddingBottom: "16px", scrollbarWidth: "none" }}>
         {tracks.map((track, i) => {
           const coverBg = `linear-gradient(135deg, hsl(${track.coverPalette * 36}, 70%, 20%), hsl(${track.coverPalette * 36 + 40}, 70%, 40%))`;
-          const coverUrl = track.thumbKey ? track.thumbKey : track.youtubeId ? `https://img.youtube.com/vi/${track.youtubeId}/maxresdefault.jpg` : null;
+          const coverUrl = trackCoverSrc(track);
           const fallbackCoverUrl = track.youtubeId ? `https://img.youtube.com/vi/${track.youtubeId}/hqdefault.jpg` : null;
 
           return (
