@@ -10,6 +10,7 @@ import { Play, Pause, Copy, Check, Wand2, X } from "lucide-react";
 import { usePlayer, type PlayerTrack } from "@/lib/player";
 import { PLAY_EVENT, type PlayRequestDetail } from "@/components/player/player-dock";
 import { coverUrl, avatarUrl } from "@/lib/covers";
+import { trackCoverSrc } from "@/lib/cover-src";
 import s from "./stage.module.css";
 import { formatCount } from "@/lib/utils";
 
@@ -28,6 +29,7 @@ export interface StageTrack {
   avatarPalette: number;
   coverSeed: string;
   coverPalette: number;
+  coverPath?: string | null;
   source: "upload" | "youtube" | "synth";
   youtubeId: string | null;
   duration: number | null;
@@ -42,7 +44,7 @@ const SESSION_KEY = "iloveai:player:session";
 
 export default function Stage({ track }: { track: StageTrack }) {
   const p = usePlayer();
-  const cover = coverUrl(track.coverSeed, track.coverPalette);
+  const cover = trackCoverSrc(track);
   const isCurrent = p.track?.id === track.id;
   const isPlaying = isCurrent && p.playing;
 

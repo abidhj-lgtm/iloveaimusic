@@ -77,6 +77,30 @@ export interface PublicTrackBundle {
 
 const publicId = (p: ProfileRow) => p.legacy_id ?? p.id;
 
+/** Storage key → proxy URL, encoding each segment so slashes stay real. */
+function mediaUrl(kind: "audio" | "cover", raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const key = raw.trim();
+  if (/^(https?:|blob:|data:|\/)/i.test(key)) return key;
+  return `/api/media/${kind}/${key.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+/**
+ * toClientTrack does not carry the media columns. Re-attach them from the row
+ * so uploaded cover art and audio survive every serialisation path.
+ */
+function withMedia(row: TrackRow, client: ClientTrack): ClientTrack {
+  const r = row as any;
+  return {
+    ...client,
+    coverPath: r.cover_path ?? null,
+    thumbKey: mediaUrl("cover", r.cover_path),
+    audioPath: r.audio_path ?? null,
+    audioKey: mediaUrl("audio", r.audio_path),
+    audioMime: r.audio_mime ?? null,
+  } as unknown as ClientTrack;
+}
+
 export async function loadFeed(query: FeedQuery) {
   await ensureCatalogSeeded();
   const repo = getRepo();
@@ -85,7 +109,7 @@ export async function loadFeed(query: FeedQuery) {
   const names = new Map(owners.map((p) => [p.id, publicId(p)]));
   return {
     items: page.items.map((i) => ({
-      track: toClientTrack(i.track, names.get(i.track.user_id) ?? i.track.user_id, i.track.like_count, i.likedByMe),
+      track: withMedia(i.track, toClientTrack(i.track, names.get(i.track.user_id) ?? i.track.user_id, i.track.like_count, i.likedByMe)),
       comments: i.comments.map((c) => toClientComment(c, names.get(c.user_id) ?? c.user_id, i.track.legacy_id ?? i.track.id)),
       likedByMe: i.likedByMe, savedByMe: i.savedByMe
     })),
@@ -143,7 +167,7 @@ export async function createTrackForUser(ownerRowId: string, input: {
   }
 
   const owner = await repo.findProfileById(ownerRowId);
-  return { track: toClientTrack(row, owner ? publicId(owner) : ownerRowId, 0, false), comments: [], likedByMe: false, savedByMe: false };
+  return { track: withMedia(row, toClientTrack(row, owner ? publicId(owner) : ownerRowId, 0, false)), comments: [], likedByMe: false, savedByMe: false };
 }
 
 export async function getTrackBundle(id: string, viewerRowId: string | null): Promise<PublicTrackBundle | null> {
@@ -169,7 +193,7 @@ export async function getTrackBundle(id: string, viewerRowId: string | null): Pr
       const parentRow = await repo.findTrackById(row.parent_track_id);
       if (parentRow && !parentRow.deleted_at) {
         const parentOwner = await repo.findProfileById(parentRow.user_id);
-        parentTrack = toClientTrack(parentRow, parentOwner ? publicId(parentOwner) : parentRow.user_id, parentRow.like_count ?? 0, false);
+        parentTrack = withMedia(parentRow, toClientTrack(parentRow, parentOwner ? publicId(parentOwner) : parentRow.user_id, parentRow.like_count ?? 0, false));
       }
     } catch (e) { console.error("Failed to fetch parent track", e); }
   }
@@ -194,14 +218,14 @@ export async function getTrackBundle(id: string, viewerRowId: string | null): Pr
         
         remixes = validRemixes.map(r => {
           const rOwner = ownerMap.get(r.user_id);
-          return toClientTrack(r, rOwner ? publicId(rOwner) : r.user_id, r.like_count ?? 0, false);
+          return withMedia(r, toClientTrack(r, rOwner ? publicId(rOwner) : r.user_id, r.like_count ?? 0, false));
         });
       }
     } catch (e) { console.error("Failed to fetch remixes", e); }
   }
 
   return {
-    track: toClientTrack(row, owner ? publicId(owner) : row.user_id, row.like_count, likedByMe),
+    track: withMedia(row, toClientTrack(row, owner ? publicId(owner) : row.user_id, row.like_count, likedByMe)),
     comments: comments.map((c) => toClientComment(c, names.get(c.user_id) ?? c.user_id, row.legacy_id ?? row.id)),
     likedByMe, 
     savedByMe,
@@ -228,6 +252,8 @@ export interface CatalogEntry {
   id: string; title: string; userId: string; artistName: string; artistHandle: string;
   artistPalette: number; artistBio: string; source: "upload" | "youtube"; youtubeId?: string;
   preset?: "synthwave" | "lofi" | "ambient"; coverSeed: string; coverPalette: number;
+  coverPath?: string | null; thumbKey?: string | null;
+  audioPath?: string | null; audioKey?: string | null; audioMime?: string | null;
   background: string; stylePrompt: string; instrumental: boolean; duration?: number;
   plays: number; likes: number; createdAt: number; updatedAt: number;
 }
@@ -247,7 +273,13 @@ export async function publicCatalog(limit = 2000): Promise<{ entries: CatalogEnt
       artistName: p?.name ?? "Unknown artist", artistHandle: p?.handle ?? "unknown",
       artistPalette: p?.avatar_palette ?? 0, artistBio: p?.bio ?? "",
       source: t.source, youtubeId: t.youtube_id ?? undefined, preset: t.preset ?? undefined,
-      coverSeed: t.cover_seed, coverPalette: t.cover_palette, background: t.background,
+      coverSeed: t.cover_seed, coverPalette: t.cover_palette,
+      coverPath: (t as any).cover_path ?? null,
+      thumbKey: mediaUrl("cover", (t as any).cover_path),
+      audioPath: (t as any).audio_path ?? null,
+      audioKey: mediaUrl("audio", (t as any).audio_path),
+      audioMime: (t as any).audio_mime ?? null,
+      background: t.background,
       stylePrompt: t.style_prompt, instrumental: t.instrumental, duration: t.duration ?? undefined,
       plays: t.plays, likes: t.like_count,
       createdAt: Date.parse(t.created_at), updatedAt: Date.parse(t.updated_at ?? t.created_at)

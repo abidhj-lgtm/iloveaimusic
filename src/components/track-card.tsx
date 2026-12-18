@@ -23,19 +23,21 @@ import { uploadedCoverSrc } from "@/lib/cover-src";
 
 
 export function useTrackThumb(t: Track): { src: string; fallback: string } {
-  const localKey = (t as any).thumbKey ?? (t as any).thumb_key ?? (t as any).coverPath ?? (t as any).cover_path;
+  const localKey =
+    (t as any).thumbKey ?? (t as any).thumb_key ??
+    (t as any).coverPath ?? (t as any).cover_path;
 
-  // Resolves IndexedDB blobs for tracks that only exist in this browser.
+  // Resolves IndexedDB blobs for drafts that only exist in this browser.
   const media = useMediaUrl(localKey);
-  const fallback = coverUrl(t.coverSeed, t.coverPalette);
+  const procedural = coverUrl(t.coverSeed, t.coverPalette);
 
   // local blob → uploaded server image → YouTube thumb → procedural
   const src =
     media ??
     uploadedCoverSrc(t) ??
-    (t.source === "youtube" && t.youtubeId ? ytThumb(t.youtubeId) : fallback);
+    (t.source === "youtube" && t.youtubeId ? ytThumb(t.youtubeId) : procedural);
 
-  return { src, fallback };
+  return { src, fallback: procedural };
 }
 
 /* ---------------- expressive comment kit ---------------- */

@@ -36,6 +36,7 @@ export default async function StageSection() {
       avatarPalette: Number(artist.avatarPalette ?? 0),
       coverSeed: String(track.coverSeed ?? track.id),
       coverPalette: Number(track.coverPalette ?? 0),
+      coverPath: (track as any).coverPath ?? (track as any).cover_path ?? (track as any).thumbKey ?? null,
       source: (track.source === "youtube" ? "youtube" : track.preset ? "synth" : "upload") as "upload" | "youtube" | "synth",
       youtubeId: track.youtubeId ?? null,
       duration: track.duration == null ? null : Number(track.duration),
