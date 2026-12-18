@@ -14,6 +14,7 @@ import { Avatar, SmartImg, CopyButton, ConfirmDialog, EmptyState } from "@/compo
 import { ReportDialog } from "@/components/report-dialog";
 import { ytEmbed } from "@/lib/youtube";
 import { AddToPlaylistButton } from "@/components/playlist-ui";
+import { toPlayerTrack } from "@/components/player/track-registry";
 import { copyText, blip, formatCount, formatDuration, timeAgo } from "@/lib/utils";
 import { getAutoplayEnabled } from "@/lib/autoplay";
 
@@ -49,6 +50,10 @@ export function TrackActions({ trackId }: { trackId: string }) {
   const queue = [track.id, ...related];
   const path = `/track/${track.id}`;
 
+  // 🔊 Convert store Track → PlayerTrack (resolves audioKey/audioPath into audioUrl)
+  const playableQueue = [track, ...state.tracks.filter((t) => t.userId === track.userId && t.id !== track.id)]
+    .map((t) => toPlayerTrack(t, userById(t.userId)));
+
   const share = async () => {
     const ok = await copyText(`${window.location.origin}${path}`);
     toast.push({ kind: ok ? "ok" : "err", msg: ok ? "Link copied — spread the sound." : "Couldn't copy the link." });
@@ -71,7 +76,7 @@ export function TrackActions({ trackId }: { trackId: string }) {
         </span>
       </div>
       <div className="big-actions seo-actions">
-        <button className="btn btn-brand" onClick={() => (isThis ? player.toggle() : player.playTrack(track, queue))}>
+        <button className="btn btn-brand" onClick={() => (isThis ? player.toggle() : player.playQueue(playableQueue, 0))}>
           {isThis && player.buffering ? <Loader2 size={17} className="spin" /> : playing ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
           <span>{playing ? "Pause" : "Play track"}</span>
         </button>
@@ -128,7 +133,7 @@ export function TrackActions({ trackId }: { trackId: string }) {
 }
 
 export function TrackCoverIsland({ trackId }: { trackId: string }) {
-  const { state } = useStore();
+  const { state, userById } = useStore();
   const player = usePlayer();
   const track = state.tracks.find((t) => t.id === trackId);
   const { src, fallback } = useTrackThumb(track ?? ({ coverSeed: trackId, coverPalette: 0, source: "upload" } as any));
@@ -139,7 +144,16 @@ export function TrackCoverIsland({ trackId }: { trackId: string }) {
   return (
     <div className={`hero-cover${playing ? " spinning-glow" : ""}`}>
       <SmartImg src={src} fallback={fallback} alt={`Cover art for ${track.title}`} className="hero-cover-img" priority sizes="50vw" width={640} height={640} />
-      <button className="hero-play" onClick={() => (isThis ? player.toggle() : player.playTrack(track, [track.id, ...related]))} aria-label={playing ? "Pause" : "Play"}>
+      <button
+        className="hero-play"
+        onClick={() => {
+          if (isThis) { player.toggle(); return; }
+          const q = [track, ...state.tracks.filter((t) => t.userId === track.userId && t.id !== track.id)]
+            .map((t) => toPlayerTrack(t, userById(t.userId)));
+          player.playQueue(q, 0);
+        }}
+        aria-label={playing ? "Pause" : "Play"}
+      >
         {isThis && player.buffering ? <Loader2 size={30} className="spin" /> : playing ? <Pause size={30} fill="currentColor" /> : <Play size={30} fill="currentColor" className="nudge" />}
       </button>
       {track.live && <span className="live-badge corner"><i />LIVE</span>}
@@ -403,7 +417,7 @@ export function TrackClientOnly({ trackId }: { trackId: string }) {
             <span><MessageCircle size={14} /><strong>{commentsFor(track.id).length}</strong> comments</span>
           </div>
           <div className="big-actions">
-            <button className="btn btn-brand" onClick={() => (isThis ? player.toggle() : player.playTrack(track, queue))}>
+        <button className="btn btn-brand" onClick={() => (isThis ? player.toggle() : player.playQueue(playableQueue, 0))}>
               {playing ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}<span>{playing ? "Pause" : "Play track"}</span>
             </button>
             <button className={`btn btn-ghost icon-label${liked ? " liked" : ""}`} onClick={() => { if (gate("like music", path)) toggleLike(track.id); }}>

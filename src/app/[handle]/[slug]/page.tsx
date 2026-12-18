@@ -162,6 +162,11 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
         title: r.title,
         source: r.source,
         youtubeId: r.youtube_id ?? undefined,
+        // 🔊 audio references — without these, "Up next" uploads can't play
+        audioPath: (r as any).audio_path ?? undefined,
+        audioKey: (r as any).audio_key ?? undefined,
+        audioMime: (r as any).audio_mime ?? undefined,
+        preset: (r as any).preset ?? undefined,
         coverSeed: r.cover_seed,
         coverPalette: r.cover_palette,
         background: r.background,

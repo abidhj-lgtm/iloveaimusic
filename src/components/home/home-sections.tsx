@@ -6,6 +6,7 @@ import { Play, ArrowDownAZ, Flame, Heart } from "lucide-react";
 import { HomeHeader } from "./home-header";
 import { FreshDropsRail } from "./fresh-drops-rail";
 import { toPlayerTrack } from "@/components/player/track-registry";
+import { PLAY_EVENT, type PlayRequestDetail } from "@/components/player/player-dock";
 import { trackMatchesMood } from "@/lib/mood-aliases";
 import type { HomeData, HomeTrack } from "@/server/home-data";
 
@@ -21,16 +22,44 @@ function sortTracks(tracks: HomeTrack[], sort: SortKey): HomeTrack[] {
   }
 }
 
+/** Play through the persistent dock — never reload the page. */
+function playNow(tracks: HomeTrack[], index: number) {
+  const payload = tracks.map((t) =>
+    toPlayerTrack(t, { name: t.artistName, handle: t.artistHandle })
+  );
+  if (!payload.length) return;
+  window.dispatchEvent(
+    new CustomEvent<PlayRequestDetail>(PLAY_EVENT, {
+      detail: { tracks: payload, index: Math.max(0, index), startAt: 0 },
+    })
+  );
+}
+
+/** thumbKey may be a URL or a raw storage key — normalise both. */
+function coverSrc(t: HomeTrack): string | null {
+  const key = (t as any).thumbKey;
+  if (typeof key === "string" && key) {
+    if (/^(https?:|blob:|data:|\/)/.test(key)) return key;
+    return `/api/media/cover/${encodeURIComponent(key)}`;
+  }
+  if (t.youtubeId) return `https://img.youtube.com/vi/${t.youtubeId}/maxresdefault.jpg`;
+  return null;
+}
+
 function FilteredSections({ data }: { data: HomeData }) {
-  // Replace useSearchParams with client-side state to prevent Next.js 15 suspension
   const [currentMood, setCurrentMood] = useState("all");
   const [currentSort, setCurrentSort] = useState<SortKey>("new");
 
-  // Read URL params on client-side only
+  // Read URL params on the client only, and re-read on back/forward.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    setCurrentMood(params.get("mood") || "all");
-    setCurrentSort((params.get("sort") || "new") as SortKey);
+    const read = () => {
+      const params = new URLSearchParams(window.location.search);
+      setCurrentMood(params.get("mood") || "all");
+      setCurrentSort((params.get("sort") || "new") as SortKey);
+    };
+    read();
+    window.addEventListener("popstate", read);
+    return () => window.removeEventListener("popstate", read);
   }, []);
 
   const filteredByMood = useMemo(
@@ -59,12 +88,12 @@ function FilteredSections({ data }: { data: HomeData }) {
   const hasMore = visibleCount < sorted.length;
   const isFiltered = currentMood !== "all";
 
-  const containerStyle = { 
-    maxWidth: "1240px", 
-    margin: "0", 
-    padding: "8px 24px 120px", 
-    display: "flex", 
-    flexDirection: "column", 
+  const containerStyle = {
+    maxWidth: "1240px",
+    margin: "0",
+    padding: "8px 24px 120px",
+    display: "flex",
+    flexDirection: "column",
     gap: "44px",
     color: "#f3eeff"
   };
@@ -87,7 +116,9 @@ function FilteredSections({ data }: { data: HomeData }) {
           <SortControl currentSort={currentSort} onSortChange={setCurrentSort} />
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "24px" }}>
-          {visibleTracks.map((track) => <TrackCard key={track.id} track={track} />)}
+          {visibleTracks.map((track, i) => (
+            <TrackCard key={track.id} track={track} queue={visibleTracks} index={i} />
+          ))}
         </div>
         {hasMore && <div ref={sentinelRef} style={{ height: "40px" }} aria-hidden />}
       </section>
@@ -97,24 +128,30 @@ function FilteredSections({ data }: { data: HomeData }) {
   return (
     <div style={containerStyle}>
       <HomeHeader />
-      
+
       {data.quickPicks.length > 0 && (
         <section className="section">
           <h2 style={{ fontSize: "20px", fontWeight: 800, marginBottom: "16px", color: "#f3eeff", letterSpacing: "-.02em" }}>⚡ Quick Picks</h2>
-          <div>{data.quickPicks.map((track, i) => <QuickPickRow key={track.id} track={track} index={i} />)}</div>
+          <div>
+            {data.quickPicks.map((track, i) => (
+              <QuickPickRow key={track.id} track={track} index={i} queue={data.quickPicks} />
+            ))}
+          </div>
         </section>
       )}
-      
+
       {data.fresh.length > 0 && <FreshDropsRail tracks={data.fresh} title="🆕 Fresh Drops" />}
       {data.trending.length > 0 && <FreshDropsRail tracks={data.trending} title="🔥 Trending" />}
-      
+
       <section className="section">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
           <h2 style={{ fontSize: "20px", fontWeight: 800, color: "#f3eeff", margin: 0, letterSpacing: "-.02em" }}>All Tracks</h2>
           <SortControl currentSort={currentSort} onSortChange={setCurrentSort} />
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "24px" }}>
-          {visibleTracks.map((track) => <TrackCard key={track.id} track={track} />)}
+          {visibleTracks.map((track, i) => (
+            <TrackCard key={track.id} track={track} queue={visibleTracks} index={i} />
+          ))}
         </div>
         {hasMore && <div ref={sentinelRef} style={{ height: "40px" }} aria-hidden />}
       </section>
@@ -122,7 +159,6 @@ function FilteredSections({ data }: { data: HomeData }) {
   );
 }
 
-// Convert SortControl from Links to Buttons to avoid client-side navigation issues
 function SortControl({ currentSort, onSortChange }: { currentSort: SortKey; onSortChange: (sort: SortKey) => void }) {
   const options: { key: SortKey; label: string; icon: React.ElementType }[] = [
     { key: "new", label: "New", icon: ArrowDownAZ },
@@ -136,7 +172,7 @@ function SortControl({ currentSort, onSortChange }: { currentSort: SortKey; onSo
         const isActive = currentSort === opt.key;
         const Icon = opt.icon;
         return (
-          <button 
+          <button
             key={opt.key}
             onClick={() => onSortChange(opt.key)}
             style={{
@@ -153,18 +189,18 @@ function SortControl({ currentSort, onSortChange }: { currentSort: SortKey; onSo
   );
 }
 
-function TrackCard({ track }: { track: HomeTrack }) {
+function TrackCard({ track, queue, index = 0 }: { track: HomeTrack; queue?: HomeTrack[]; index?: number }) {
   const palette = Number(track.coverPalette ?? 0);
   const coverBg = `linear-gradient(135deg, hsl(${palette * 36}, 70%, 20%), hsl(${palette * 36 + 40}, 70%, 40%))`;
-  const coverUrl = track.thumbKey ? track.thumbKey : (track.youtubeId ? `https://img.youtube.com/vi/${track.youtubeId}/maxresdefault.jpg` : null);
+  const cover = coverSrc(track);
   const fallbackCoverUrl = track.youtubeId ? `https://img.youtube.com/vi/${track.youtubeId}/hqdefault.jpg` : null;
 
   return (
     <div style={{ position: "relative" }}>
       <Link href={`/track/${track.id}`} style={{ textDecoration: "none", color: "inherit", display: "block" }}>
         <div style={{ position: "relative", aspectRatio: "1/1", borderRadius: "8px", overflow: "hidden", background: coverBg, transition: "transform 150ms ease-out" }}>
-          {coverUrl && (
-            <img src={coverUrl} alt={track.title || "Track"} loading="lazy"
+          {cover && (
+            <img src={cover} alt={track.title || "Track"} loading="lazy"
               onError={(e: any) => { if (fallbackCoverUrl && e.currentTarget.src !== fallbackCoverUrl) e.currentTarget.src = fallbackCoverUrl; }}
               style={{ width: "100%", height: "100%", objectFit: "cover", position: "absolute", top: 0, left: 0 }} />
           )}
@@ -172,7 +208,7 @@ function TrackCard({ track }: { track: HomeTrack }) {
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              window.location.href = `/track/${track.id}?autoplay=true`;
+              playNow(queue && queue.length ? queue : [track], queue && queue.length ? index : 0);
             }}
             style={{
               position: "absolute",
@@ -221,37 +257,50 @@ function TrackCard({ track }: { track: HomeTrack }) {
   );
 }
 
-function QuickPickRow({ track, index }: { track: HomeTrack; index: number }) {
+function QuickPickRow({ track, index, queue }: { track: HomeTrack; index: number; queue?: HomeTrack[] }) {
   const palette = Number(track.coverPalette ?? 0);
   const coverBg = `linear-gradient(135deg, hsl(${palette * 36}, 70%, 20%), hsl(${palette * 36 + 40}, 70%, 40%))`;
-  const coverUrl = track.thumbKey ? track.thumbKey : (track.youtubeId ? `https://img.youtube.com/vi/${track.youtubeId}/maxresdefault.jpg` : null);
+  const cover = coverSrc(track);
   const fallbackCoverUrl = track.youtubeId ? `https://img.youtube.com/vi/${track.youtubeId}/hqdefault.jpg` : null;
   const durationSec = Number(track.duration ?? 0);
   const durationStr = durationSec > 0 ? `${Math.floor(durationSec / 60)}:${String(Math.floor(durationSec % 60)).padStart(2, "0")}` : "--:--";
+  const [hover, setHover] = useState(false);
 
   const handlePlay = (e: React.MouseEvent) => {
-    e.preventDefault(); e.stopPropagation();
-    window.location.href = `/track/${track.id}?autoplay=true`;
+    e.preventDefault();
+    e.stopPropagation();
+    playNow(queue && queue.length ? queue : [track], queue && queue.length ? index : 0);
   };
 
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "8px 10px", borderRadius: "12px", transition: "background .15s ease, border-color .15s ease", border: "1px solid transparent", cursor: "pointer" }}
-      onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,.04)"; e.currentTarget.style.borderColor = "rgba(255,255,255,.07)"; }}
-      onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "transparent"; }}>
+    <div
+      style={{
+        display: "flex", alignItems: "center", gap: "12px", padding: "8px 10px", borderRadius: "12px",
+        transition: "background .15s ease, border-color .15s ease",
+        border: `1px solid ${hover ? "rgba(255,255,255,.07)" : "transparent"}`,
+        background: hover ? "rgba(255,255,255,.04)" : "transparent",
+        cursor: "pointer"
+      }}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}>
       <div style={{ position: "relative", width: "44px", height: "44px", borderRadius: "9px", background: coverBg, flexShrink: 0, overflow: "hidden" }}>
-        {coverUrl && (
-          <img src={coverUrl} alt={track.title || "Track"} loading="lazy"
+        {cover && (
+          <img src={cover} alt={track.title || "Track"} loading="lazy"
             onError={(e: any) => { if (fallbackCoverUrl && e.currentTarget.src !== fallbackCoverUrl) e.currentTarget.src = fallbackCoverUrl; }}
             style={{ width: "100%", height: "100%", objectFit: "cover", position: "absolute", top: 0, left: 0 }} />
         )}
         <button onClick={handlePlay}
+          aria-label={`Play ${track.title}`}
           style={{
-            width: "32px", height: "32px", borderRadius: "999px", background: "linear-gradient(135deg, #8b5cf6, #ec4899)",
+            position: "absolute", inset: 0, margin: "auto",
+            width: "32px", height: "32px", borderRadius: "999px",
+            background: "linear-gradient(135deg, #8b5cf6, #ec4899)",
             border: "none", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
-            cursor: "pointer", opacity: 0, transition: "opacity 150ms ease-out"
-          }}
-          onMouseEnter={(e) => { e.currentTarget.style.opacity = "1"; }}
-          onMouseLeave={(e) => { e.currentTarget.style.opacity = "0"; }}>
+            cursor: "pointer", opacity: hover ? 1 : 0.85,
+            transform: hover ? "scale(1.06)" : "scale(1)",
+            transition: "opacity 150ms ease-out, transform 150ms ease-out",
+            boxShadow: "0 4px 10px rgba(0,0,0,.45)"
+          }}>
           <Play size={16} fill="#fff" />
         </button>
       </div>
@@ -270,12 +319,11 @@ function QuickPickRow({ track, index }: { track: HomeTrack; index: number }) {
   );
 }
 
-// Remove the Suspense wrapper - it causes the infinite loading loop in Next.js 15
 export function HomeSections({ data }: { data: HomeData }) {
   if (!data || !data.all) {
     return (
       <div style={{ padding: "80px 24px", textAlign: "center" }}>
-        <h2 style={{ fontSize: "24px", fontWeight: 700, marginBottom: "12px", color: "#fff" }}>Data unavailable.</h2>
+        <h2 style={{ fontSize: "24px", fontWeight: 700, color: "#fff", marginBottom: "12px" }}>Data unavailable.</h2>
         <p style={{ color: "#a1a1aa" }}>Please try refreshing the page.</p>
       </div>
     );
