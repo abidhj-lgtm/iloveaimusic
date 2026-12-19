@@ -16,7 +16,11 @@ import {
 import { usePlayer, type PlayerEngine, type PlayerTrack } from "@/lib/player";
 import { coverUrl } from "@/lib/covers";
 import { getAutoplayEnabled } from "@/lib/autoplay";
-import FullscreenPlayer from "./fullscreen-player";
+import dynamic from "next/dynamic";
+
+// Deferred: its CSS module was being preloaded on every page but only used
+// when the user opens the fullscreen view.
+const FullscreenPlayer = dynamic(() => import("./fullscreen-player"), { ssr: false });
 import s from "./player-dock.module.css";
 
 /** Dispatch this from anywhere to start playback. Batch 3's PlayButton rewiring uses it. */
@@ -58,6 +62,13 @@ export default function PlayerDock() {
   const isAdminRoute = pathname?.startsWith("/admin") ?? false;
 
   const [queueOpen, setQueueOpen] = useState(false);
+  // The IFrame SDK is only fetched after the user asks for playback.
+  const [armed, setArmed] = useState(false);
+  const pendingPlayRef = useRef(false);
+  const arm = useCallback((wantPlay: boolean) => {
+    if (wantPlay) pendingPlayRef.current = true;
+    setArmed(true);
+  }, []);
   const [scrub, setScrub] = useState<number | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const seekRef = useRef<HTMLDivElement | null>(null);
@@ -73,7 +84,10 @@ export default function PlayerDock() {
   useEffect(() => {
     const onPlay = (e: Event) => {
       const d = (e as CustomEvent<PlayRequestDetail>).detail;
-      if (d?.tracks?.length) p.playQueue(d.tracks, d.index ?? 0, d.startAt ?? 0);
+      if (d?.tracks?.length) {
+        arm(true);
+        p.playQueue(d.tracks, d.index ?? 0, d.startAt ?? 0);
+      }
     };
     window.addEventListener(PLAY_EVENT, onPlay);
     return () => window.removeEventListener(PLAY_EVENT, onPlay);
@@ -106,6 +120,7 @@ export default function PlayerDock() {
   }, [p.reportTime, p.reportDuration, stopPoll]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    if (!armed) return;
     if (!track || track.source !== "youtube" || !track.youtubeId) return;
     if (ytInitRef.current || ytPlayerRef.current || typeof window === "undefined") return;
     ytInitRef.current = true;
@@ -144,7 +159,10 @@ export default function PlayerDock() {
             };
             p.attachEngine(engine);
             engine.setVolume(volRef.current.v, volRef.current.m);
-            if (track?.youtubeId) engine.load(track, false);
+            const wantPlay = pendingPlayRef.current;
+            pendingPlayRef.current = false;
+            if (track?.youtubeId) engine.load(track, wantPlay);
+            if (wantPlay) engine.play();
           },
           onStateChange: (e: any) => {
             if (e.data === YT_STATE.PLAYING) { p.reportBuffering(false); p.reportPlaying(true); startPoll(); }
@@ -164,7 +182,7 @@ export default function PlayerDock() {
     })();
 
     return () => { cancelled = true; };
-  }, [track?.id, track?.source, track?.youtubeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [armed, track?.id, track?.source, track?.youtubeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* Engine teardown on unmount. */
   useEffect(() => () => {
@@ -219,7 +237,8 @@ export default function PlayerDock() {
 
   return (
     <>
-      {track && <div className={s.spacer} aria-hidden />}
+      {/* No spacer: the page already reserves bottom padding, so a restored
+          session must not push content down after hydration. */}
 
       <div
         className={`${s.pdDock}${track ? ` ${s.on}` : ""}${isAdminRoute ? ` ${s.adminRoute}` : ""}`}
@@ -273,19 +292,19 @@ export default function PlayerDock() {
               >
                 <Shuffle size={15} />
               </button>
-              <button className={s.pdTBtn} onClick={p.prev} disabled={!track} aria-label="Previous track" title="Previous">
+              <button className={s.pdTBtn} onClick={() => { arm(true); p.prev(); }} disabled={!track} aria-label="Previous track" title="Previous">
                 <SkipBack size={17} />
               </button>
               <button
                 className={s.pdPlay}
-                onClick={p.toggle}
+                onClick={() => { arm(!playing); p.toggle(); }}
                 disabled={!track}
                 aria-label={playing ? "Pause" : "Play"}
                 title={playing ? "Pause" : "Play"}
               >
                 {buffering ? <Loader2 size={18} className={s.spin} /> : playing ? <Pause size={18} /> : <Play size={18} className={s.playNudge} />}
               </button>
-              <button className={s.pdTBtn} onClick={p.next} disabled={!track} aria-label="Next track" title="Next">
+              <button className={s.pdTBtn} onClick={() => { arm(true); p.next(); }} disabled={!track} aria-label="Next track" title="Next">
                 <SkipForward size={17} />
               </button>
               <button

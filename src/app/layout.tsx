@@ -83,15 +83,33 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script
           dangerouslySetInnerHTML={{
             __html: `
-              if ('serviceWorker' in navigator) {
-                window.addEventListener('load', function() {
-                  navigator.serviceWorker.register('/sw.js').then(function(reg) {
+              (function () {
+                if (!('serviceWorker' in navigator)) return;
+                var isProd = ${process.env.NODE_ENV === "production" ? "true" : "false"};
+
+                if (!isProd) {
+                  // A worker on localhost serves stale HTML and stale chunks.
+                  navigator.serviceWorker.getRegistrations().then(function (regs) {
+                    regs.forEach(function (r) { r.unregister(); });
+                    if (regs.length) console.log('[PWA] dev: unregistered ' + regs.length + ' worker(s)');
+                  });
+                  if (window.caches) {
+                    caches.keys().then(function (keys) {
+                      keys.forEach(function (k) { caches.delete(k); });
+                      if (keys.length) console.log('[PWA] dev: cleared ' + keys.length + ' cache(s)');
+                    });
+                  }
+                  return;
+                }
+
+                window.addEventListener('load', function () {
+                  navigator.serviceWorker.register('/sw.js').then(function (reg) {
                     console.log('[PWA] SW registered:', reg.scope);
-                  }).catch(function(err) {
+                  }).catch(function (err) {
                     console.warn('[PWA] SW registration failed:', err);
                   });
                 });
-              }
+              })();
             `,
           }}
         />

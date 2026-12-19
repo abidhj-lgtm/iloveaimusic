@@ -1,159 +1,133 @@
-// I Love AI Music - Service Worker
-const CACHE_VERSION = 'v1';
-const APP_SHELL_CACHE = `app-shell-${CACHE_VERSION}`;
-const DATA_CACHE = `data-${CACHE_VERSION}`;
+// I Love AI Music — Service Worker
+// v2: navigations are NETWORK-FIRST. HTML is never served stale while online.
+const CACHE_VERSION = 'v2';
+const SHELL_CACHE = `shell-${CACHE_VERSION}`;   // offline fallback only
+const DATA_CACHE  = `data-${CACHE_VERSION}`;
 const IMAGE_CACHE = `images-${CACHE_VERSION}`;
+const KEEP = new Set([SHELL_CACHE, DATA_CACHE, IMAGE_CACHE]);
 
-const APP_SHELL_URLS = [
-  '/',
-  '/discover',
-  '/offline',
+const MAX_DATA_ENTRIES = 40;
+const MAX_IMAGE_ENTRIES = 80;
+
+// Never intercept these — let the browser HTTP cache / network own them.
+const BYPASS_PREFIXES = [
+  '/_next/',            // immutable hashed build assets + RSC payloads
+  '/api/auth/',         // session-specific, must never be cached
+  '/api/notifications', // per-user, polled
+  '/api/media/',        // 302 → cross-origin signed URL
+  '/api/admin',
 ];
 
-const MAX_DATA_ENTRIES = 20;
-const MAX_IMAGE_ENTRIES = 50;
-
-// Install: Pre-cache app shell
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(APP_SHELL_CACHE).then((cache) => {
-      return cache.addAll(APP_SHELL_URLS).catch((err) => {
-        console.warn('[SW] Failed to pre-cache some URLs:', err);
-      });
-    })
+    caches.open(SHELL_CACHE)
+      .then((cache) => cache.addAll(['/offline']).catch(() => {}))
   );
   self.skipWaiting();
 });
 
-// Activate: Clean up old caches
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys
-          .filter((key) => !key.endsWith(CACHE_VERSION))
-          .map((key) => caches.delete(key))
-      );
-    })
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => !KEEP.has(k)).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
-// Fetch: Network-first for API, cache-first for shell and images
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  const url = new URL(request.url);
-
-  // Skip non-GET requests
   if (request.method !== 'GET') return;
 
-  // Skip cross-origin requests (except our API)
-  if (url.origin !== location.origin && !url.pathname.startsWith('/api/')) return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (BYPASS_PREFIXES.some((p) => url.pathname.startsWith(p))) return;
+  if (url.searchParams.has('_rsc')) return;
 
-  // API calls: Network-first with cache fallback
-  if (url.pathname.startsWith('/api/')) {
-    event.respondWith(networkFirstWithCache(request, DATA_CACHE, MAX_DATA_ENTRIES));
+  // HTML navigations: network first, cache only as an offline fallback.
+  if (request.mode === 'navigate') {
+    event.respondWith(networkFirstNavigation(request));
     return;
   }
 
-  // Images: Cache-first
-  if (url.pathname.match(/\.(png|jpg|jpeg|webp|svg|gif|avif)$/)) {
+  // Public API reads: network first, cache fallback when offline.
+  if (url.pathname.startsWith('/api/')) {
+    event.respondWith(networkFirst(request, DATA_CACHE, MAX_DATA_ENTRIES));
+    return;
+  }
+
+  // Static images: cache first.
+  if (/\.(png|jpe?g|webp|avif|gif|svg|ico)$/.test(url.pathname)) {
     event.respondWith(cacheFirst(request, IMAGE_CACHE, MAX_IMAGE_ENTRIES));
     return;
   }
 
-  // App shell: Cache-first with network fallback
-  if (request.mode === 'navigate') {
-    event.respondWith(cacheFirstWithOfflineFallback(request, APP_SHELL_CACHE));
-    return;
-  }
-
-  // Everything else: Network-first
-  event.respondWith(networkFirstWithCache(request, APP_SHELL_CACHE, MAX_DATA_ENTRIES));
+  // Everything else: straight to network.
 });
 
-// Network-first strategy with cache fallback
-async function networkFirstWithCache(request, cacheName, maxEntries) {
+async function networkFirstNavigation(request) {
   try {
-    const networkResponse = await fetch(request);
-    if (networkResponse.ok) {
-      const cache = await caches.open(cacheName);
-      await cache.put(request, networkResponse.clone());
-      await trimCache(cacheName, maxEntries);
+    const fresh = await fetch(request);
+    if (fresh.ok) {
+      const cache = await caches.open(SHELL_CACHE);
+      cache.put(request, fresh.clone()).catch(() => {});
     }
-    return networkResponse;
-  } catch (err) {
+    return fresh;
+  } catch {
     const cached = await caches.match(request);
     if (cached) return cached;
-    if (request.mode === 'navigate') {
-      return caches.match('/offline');
-    }
-    return new Response('Offline', { status: 503, statusText: 'Offline' });
+    const offline = await caches.match('/offline');
+    return offline ?? new Response('Offline', { status: 503 });
   }
 }
 
-// Cache-first strategy
+async function networkFirst(request, cacheName, maxEntries) {
+  try {
+    const fresh = await fetch(request);
+    if (fresh.ok) {
+      const cache = await caches.open(cacheName);
+      await cache.put(request, fresh.clone());
+      await trimCache(cacheName, maxEntries);
+    }
+    return fresh;
+  } catch {
+    const cached = await caches.match(request);
+    return cached ?? new Response('Offline', { status: 503 });
+  }
+}
+
 async function cacheFirst(request, cacheName, maxEntries) {
   const cached = await caches.match(request);
   if (cached) return cached;
   try {
-    const networkResponse = await fetch(request);
-    if (networkResponse.ok) {
+    const fresh = await fetch(request);
+    if (fresh.ok) {
       const cache = await caches.open(cacheName);
-      await cache.put(request, networkResponse.clone());
+      await cache.put(request, fresh.clone());
       await trimCache(cacheName, maxEntries);
     }
-    return networkResponse;
-  } catch (err) {
+    return fresh;
+  } catch {
     return new Response('', { status: 404 });
   }
 }
 
-// Cache-first with offline fallback
-async function cacheFirstWithOfflineFallback(request, cacheName) {
-  const cached = await caches.match(request);
-  if (cached) return cached;
-  try {
-    const networkResponse = await fetch(request);
-    if (networkResponse.ok) {
-      const cache = await caches.open(cacheName);
-      await cache.put(request, networkResponse.clone());
-    }
-    return networkResponse;
-  } catch (err) {
-    const offline = await caches.match('/offline');
-    if (offline) return offline;
-    return new Response('Offline', { status: 503 });
-  }
-}
-
-// Trim cache to max entries (oldest first)
 async function trimCache(cacheName, maxEntries) {
   const cache = await caches.open(cacheName);
   const keys = await cache.keys();
-  if (keys.length > maxEntries) {
-    await cache.delete(keys[0]);
-  }
+  const excess = keys.length - maxEntries;
+  for (let i = 0; i < excess; i++) await cache.delete(keys[i]);
 }
 
-// Background Sync: Replay queued actions
 self.addEventListener('sync', (event) => {
   if (event.tag === 'sync-queue') {
-    event.waitUntil(replayQueue());
+    event.waitUntil(
+      self.clients.matchAll().then((clients) =>
+        clients.forEach((c) => c.postMessage({ type: 'REPLAY_QUEUE' }))
+      )
+    );
   }
 });
 
-async function replayQueue() {
-  // Notify all clients to replay their queue
-  const clients = await self.clients.matchAll();
-  clients.forEach((client) => {
-    client.postMessage({ type: 'REPLAY_QUEUE' });
-  });
-}
-
-// Listen for messages from clients
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
-    self.skipWaiting();
-  }
+  if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });

@@ -321,6 +321,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [meta, setMeta] = useState<{ mode: "local" | "supabase"; mail: "dev" | "resend"; google: boolean }>({ mode: "local", mail: "dev", google: false });
   const stateRef = useRef<State | null>(null);
   stateRef.current = state;
+  // Strict Mode (dev) mounts effects twice. Boot must run exactly once.
+  const bootedRef = useRef(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const playThrottle = useRef(new Map<string, number>());
   const [notificationCount, setNotificationCount] = useState(0);
@@ -375,10 +377,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const mutate = useCallback((fn: (s: State) => State) => setState((prev) => (prev ? fn(prev) : prev)), []);
 
-  const fetchAllTracks = useCallback(async (): Promise<Bundle[]> => {
+  const fetchAllTracks = useCallback(async (maxPages = 1): Promise<Bundle[]> => {
     const out: Bundle[] = [];
     let cursor: string | null = null;
-    for (let page = 0; page < 25; page++) {
+    for (let page = 0; page < maxPages; page++) {
       const url: string = `/api/tracks?limit=50&sort=new${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
       const res = await api(url);
       if (!res.ok) break;
@@ -390,7 +392,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshContent = useCallback(async () => {
-    const bundles = await fetchAllTracks();
+    const bundles = await fetchAllTracks(6);
     if (!bundles.length) return;
     const boot = await api("/api/auth/bootstrap");
     mutate((st) => applyBundles(st, bundles, {
@@ -439,6 +441,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [mutate]);
 
   useEffect(() => {
+    if (bootedRef.current) return;
+    bootedRef.current = true;
     let alive = true;
     (async () => {
       try {
@@ -476,7 +480,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           setCachedUser(null);
         }
         
-        const bundles = await fetchAllTracks().catch(() => []);
+        const bundles = await fetchAllTracks(1).catch(() => []);
         if (!alive) return;
 
         let bootUsers = mergeUsers(((boot.profiles ?? []) as ServerUser[]).map(toUser));
@@ -496,6 +500,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setState(bundles.length
           ? applyBundles(base, bundles, { liked: boot.liked ?? [], saved: boot.saved ?? [], following: boot.following ?? [] }, boot.user?.id ?? null)
           : base);
+
+        // Top up the rest of the catalog off the critical path, after first paint.
+        const idle: (fn: () => void) => void =
+          (window as any).requestIdleCallback?.bind(window) ?? ((fn) => window.setTimeout(fn, 1500));
+        idle(() => {
+          if (!alive) return;
+          void (async () => {
+            const more = await fetchAllTracks(6).catch(() => []);
+            if (!alive || more.length <= bundles.length) return;
+            mutate((st) => applyBundles(st, more, {
+              liked: boot.liked ?? [], saved: boot.saved ?? [], following: boot.following ?? []
+            }, boot.user?.id ?? null));
+          })();
+        });
 
         // One-time offer to lift the old browser studio onto the server.
         const already = localStorage.getItem(MIGRATED_FLAG);
@@ -554,8 +572,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
       }
     })();
-    return () => { alive = false; };
-  }, [fetchAllTracks, push, refreshContent]);
+    // StoreProvider lives for the app lifetime. Strict Mode's simulated unmount
+    // must not abort the single boot, or no data would ever arrive.
+    return () => { /* intentionally not aborted */ };
+  }, [fetchAllTracks, push, refreshContent, mutate]);
 
   useEffect(() => {
     if (!state) return;

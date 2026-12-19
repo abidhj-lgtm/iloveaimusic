@@ -306,7 +306,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     };
   }, [firePlay, handleEnded, saveSession]);
 
-  /* ── hydration: prefs + last session (never autoplay) ── */
+  /* ── hydration: prefs only. Session is saved but never auto-loaded. ── */
 
   useEffect(() => {
     try {
@@ -315,15 +315,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (typeof prefs.muted === "boolean") setMuted(prefs.muted);
       if (prefs.repeat === "off" || prefs.repeat === "all" || prefs.repeat === "one") setRepeat(prefs.repeat);
       if (typeof prefs.shuffle === "boolean") setShuffle(prefs.shuffle);
-
-      const s = JSON.parse(localStorage.getItem(K_SESSION) ?? "null");
-      if (s && Array.isArray(s.queue) && s.queue.length > 0 && Number.isInteger(s.index) && s.index >= 0 && s.index < s.queue.length) {
-        intentRef.current = { autoplay: false, context: "player" };
-        pendingSeekRef.current = typeof s.time === "number" ? s.time : 0;
-        setQueue(s.queue);
-        setIndex(s.index);
-      }
     } catch { /* fresh start */ }
+
+    // Deliberately NOT restoring queue/index from K_SESSION.
+    // Restoring a YouTube track boots the whole IFrame SDK on every page load,
+    // paused and hidden. saveSession() still writes it, and the Stage's
+    // "Continue listening" card still reads it, so resume remains available.
+    pendingSeekRef.current = 0;
     setReady(true);
   }, []);
 
