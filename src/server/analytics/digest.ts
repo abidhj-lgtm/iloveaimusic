@@ -1,3 +1,5 @@
+// src/server/analytics/digest.ts
+
 import "server-only";
 import { SUPABASE_URL, SUPABASE_KEY } from "../env";
 import { reportError } from "../observability";

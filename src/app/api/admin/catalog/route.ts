@@ -1,3 +1,5 @@
+// src/app/api/admin/catalog/route.ts
+
 import { NextRequest } from "next/server";
 import { getRepo } from "@/server/store";
 import { resolveSession } from "@/server/session";

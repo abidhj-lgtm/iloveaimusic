@@ -1,3 +1,5 @@
+// src/server/store/admin.ts
+
 import "server-only";
 import { SUPABASE_URL, SUPABASE_KEY } from "../env";
 import { reportError } from "../observability";
@@ -186,7 +188,7 @@ function stateOf(r: any): "live" | "hidden" | "deleted" {
 
 /* ---------------- snapshot (5s memo, one round-trip per table) ---------------- */
 
-interface Snap { profiles: any[]; tracks: any[]; comments: any[]; likes: any[]; plays: any[]; at: number }
+interface Snap { profiles: any[]; tracks: any[]; comments: any[]; likes: any[]; at: number }
 let snap: Snap | null = null;
 let inflight: Promise<Snap> | null = null;
 
@@ -201,7 +203,6 @@ async function loadSnap(force = false): Promise<Snap> {
     ]);
     let comments: any[] = [];
     let likes: any[] = [];
-    let plays: any[] = [];
     
     try {
       comments = await req("comments", "GET", { select: "id,track_id,user_id,created_at", limit: 6000 });
@@ -217,17 +218,7 @@ async function loadSnap(force = false): Promise<Snap> {
       }
     } catch { /* likes RPC optional — degrade to zero counts */ }
     
-    try {
-      const playsRes = await rpc("get_track_play_counts", {});
-      if (playsRes) {
-        plays = (playsRes as any[]).map((r: any) => ({
-          track_id: r.track_id,
-          count: Number(r.play_count ?? 0)
-        }));
-      }
-    } catch { /* plays RPC optional — degrade to zero counts */ }
-    
-    const next: Snap = { profiles, tracks, comments, likes, plays, at: Date.now() };
+    const next: Snap = { profiles, tracks, comments, likes, at: Date.now() };
     snap = next;
     inflight = null;
     return next;
@@ -283,16 +274,6 @@ function likeMap(s: Snap) {
   return m;
 }
 
-function playMap(s: Snap) {
-  const m = new Map<string, number>();
-  for (const p of s.plays) {
-    const k = String(p?.track_id ?? "");
-    if (!k) continue;
-    m.set(k, p.count ?? 0);
-  }
-  return m;
-}
-
 function statsFor(s: Snap, profileId: string) {
   const out = emptyStats();
   const cm = commentMap(s);
@@ -313,7 +294,6 @@ function statsFor(s: Snap, profileId: string) {
 function buildCreators(s: Snap): Creator[] {
   const cm = commentMap(s);
   const lm = likeMap(s);
-  const pm = playMap(s);
   const byUser = new Map<string, ReturnType<typeof emptyStats>>();
   for (const t of s.tracks) {
     const uid = String(t?.user_id ?? "");
@@ -324,7 +304,7 @@ function buildCreators(s: Snap): Creator[] {
     if (st === "deleted") acc.deleted++;
     else {
       if (st === "hidden") acc.hidden++; else acc.live++;
-      acc.plays += pm.get(String(t?.id ?? "")) ?? num(t?.plays);
+      acc.plays += num(t?.plays);
       acc.likes += lm.get(String(t?.id ?? "")) ?? 0;
       acc.comments += cm.get(String(t?.id ?? "")) ?? 0;
     }
@@ -339,7 +319,6 @@ function buildCreators(s: Snap): Creator[] {
 function buildTracks(s: Snap): AdminTrack[] {
   const cm = commentMap(s);
   const lm = likeMap(s);
-  const pm = playMap(s);
   const people = new Map(s.profiles.map((p) => [String(p?.id ?? ""), p]));
   return s.tracks.map((t) => {
     const owner = people.get(String(t?.user_id ?? ""));
@@ -359,7 +338,8 @@ function buildTracks(s: Snap): AdminTrack[] {
       background: String(t?.background ?? ""),
       instrumental: !!t?.instrumental,
       duration: t?.duration == null ? null : num(t?.duration),
-      plays: pm.get(String(t?.id ?? "")) ?? num(t?.plays),
+      // Use tracks.plays directly — the get_track_play_counts RPC was counting track_views rows
+      plays: num(t?.plays),
       likes: lm.get(String(t?.id ?? "")) ?? 0,
       comments: cm.get(String(t?.id ?? "")) ?? 0,
       state: stateOf(t),

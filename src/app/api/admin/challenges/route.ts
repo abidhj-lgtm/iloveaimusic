@@ -1,3 +1,5 @@
+// src/app/api/admin/challenges/route.ts
+
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { adminIdentity } from "@/server/store/admin";

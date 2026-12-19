@@ -1,3 +1,5 @@
+// src/app/api/admin/pulse-summary/route.ts
+
 import { NextResponse } from "next/server";
 import { pulseSummary } from "@/server/store/admin";
 import { staffRole } from "@/server/staff-guard";

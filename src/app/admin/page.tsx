@@ -2370,7 +2370,10 @@ export default function AdminConsole() {
   const [ovLoading, setOvLoading] = useState(true);
   const [ovErr, setOvErr] = useState("");
 
-  const [liveMix, setLiveMix] = useState<{ sources: { key: string; label: string; count: number }[]; total: number } | null>(null);
+const [liveMix, setLiveMix] = useState<{
+  sources: { key: string; label: string; count: number }[];
+  total: number; plays: number; likes: number; comments: number;
+} | null>(null);
   const [mixLoading, setMixLoading] = useState(true);
   const [mixErr, setMixErr] = useState("");
 
@@ -2432,25 +2435,32 @@ export default function AdminConsole() {
   }, []);
 
   /* Source mix counts the published catalog only — hidden and deleted stay out of the ring. */
-  const loadSourceMix = useCallback(async () => {
-    setMixLoading(true); setMixErr("");
-    const labels: Record<string, string> = { upload: "Uploads", synth: "Synthesized", youtube: "YouTube" };
-    const tally: Record<string, number> = { upload: 0, synth: 0, youtube: 0 };
-    let page = 1;
-    for (let guard = 0; guard < 40; guard++) {
-      const d = await jget(`/api/admin/tracks?filter=live&perPage=100&page=${page}&sort=newest`);
-      if (!d.ok) { setMixErr(d.error ?? "Could not load the live source mix."); setMixLoading(false); return; }
-      const items = (d.items ?? []) as ATrack[];
-      for (const t of items) if (t.state === "live") tally[t.source] = (tally[t.source] ?? 0) + 1;
-      if (!d.hasMore || items.length === 0) break;
-      page += 1;
+const loadSourceMix = useCallback(async () => {
+  setMixLoading(true); setMixErr("");
+  const labels: Record<string, string> = { upload: "Uploads", synth: "Synthesized", youtube: "YouTube" };
+  const tally: Record<string, number> = { upload: 0, synth: 0, youtube: 0 };
+  let plays = 0, likes = 0, comments = 0;
+  let page = 1;
+  for (let guard = 0; guard < 40; guard++) {
+    const d = await jget(`/api/admin/tracks?filter=live&perPage=100&page=${page}&sort=newest`);
+    if (!d.ok) { setMixErr(d.error ?? "Could not load the live source mix."); setMixLoading(false); return; }
+    const items = (d.items ?? []) as ATrack[];
+    for (const t of items) {
+      if (t.state !== "live") continue;
+      tally[t.source] = (tally[t.source] ?? 0) + 1;
+      plays    += Number(t.plays ?? 0);
+      likes    += Number(t.likes ?? 0);
+      comments += Number(t.comments ?? 0);
     }
-    const sources = (["upload", "synth", "youtube"] as const)
-      .map((k) => ({ key: k, label: labels[k], count: tally[k] ?? 0 }))
-      .filter((s) => s.count > 0);
-    setLiveMix({ sources, total: sources.reduce((a, s) => a + s.count, 0) });
-    setMixLoading(false);
-  }, []);
+    if (!d.hasMore || items.length === 0) break;
+    page += 1;
+  }
+  const sources = (["upload", "synth", "youtube"] as const)
+    .map((k) => ({ key: k, label: labels[k], count: tally[k] ?? 0 }))
+    .filter((s) => s.count > 0);
+  setLiveMix({ sources, total: sources.reduce((a, s) => a + s.count, 0), plays, likes, comments });
+  setMixLoading(false);
+}, []);
 
   const loadCreators = useCallback(async (page = cMeta.page) => {
     setCLoading(true); setCErr("");
@@ -2746,10 +2756,11 @@ export default function AdminConsole() {
             ) : ov ? (
               <>
                 <div className="adm-stats">
-                  <StatTile icon={<Users size={14} />} label="Creators" value={ov.totals.creators} tone="var(--cyan)" delta={ov.totals.creatorsToday} foot={`${ov.totals.unverified} unverified`} />
+<StatTile icon={<Users size={14} />} label="Unique browsers" value={ov.totals.totalVisitors} tone="var(--cyan)" foot="lifetime · bots not filtered" />
+<StatTile icon={<Play size={14} />} label="Total plays" value={liveMix?.plays ?? 0} tone="var(--violet)" foot="real plays · live catalog" />
+<StatTile icon={<Eye size={14} />} label="Track page views" value={ov.totals.plays} tone="var(--amber)" foot="page opens, not plays" />
                   <StatTile icon={<Music2 size={14} />} label="Live tracks" value={ov.totals.live} tone="var(--magenta)" delta={ov.totals.tracksToday} foot={`${ov.totals.tracks} total · ${ov.totals.hidden} hidden · ${ov.totals.deleted} deleted`} />
                   <StatTile icon={<Users size={14} />} label="Total Visitors" value={ov.totals.totalVisitors} tone="var(--cyan)" foot="lifetime unique browsers" />
-                  <StatTile icon={<Play size={14} />} label="Total plays" value={ov.totals.plays} tone="var(--violet)" foot="across live catalog" />
                   <StatTile icon={<Heart size={14} />} label="Loves" value={ov.totals.likes} tone="var(--red)" foot="creator appreciation" />
                   <StatTile icon={<MessageCircle size={14} />} label="Comments" value={ov.totals.comments} tone="var(--lime)" foot="conversation volume" />
                   <StatTile icon={<Flag size={14} />} label="Open reports" value={ov.reports.pending} tone="var(--amber)" foot={`${ov.reports.total} lifetime`} />

@@ -1,3 +1,5 @@
+// src/app/api/admin/metric-detail/route.ts
+
 import { NextRequest, NextResponse } from "next/server";
 import { metricDetail, isPulseMetric } from "@/server/store/admin";
 import { staffRole } from "@/server/staff-guard";

@@ -1,3 +1,5 @@
+//  src/app/api/analytics/creator/route.ts
+
 import { NextRequest } from "next/server";
 import { resolveSession } from "@/server/session";
 import { fail, ok, serverError, readSessionToken } from "@/server/http";

@@ -1,3 +1,5 @@
+// src/app/api/admin/analytics/digest/route.ts
+
 import { NextRequest } from "next/server";
 import { fail, ok, serverError } from "@/server/http";
 import { generateDigest } from "@/server/analytics/digest";

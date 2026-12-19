@@ -1,3 +1,5 @@
+// src/app/api/admin/notifications/cleanup/route.ts
+
 import { NextRequest } from "next/server";
 import { resolveSession } from "@/server/session";
 import { SUPABASE_URL } from "@/server/env";

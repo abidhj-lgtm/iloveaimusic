@@ -1,3 +1,5 @@
+// src/lib/store.tsx
+
 "use client";
 
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from "react";

@@ -1,9 +1,11 @@
+// src/server/analytics.ts
+
 import "server-only";
 import { SUPABASE_URL, SUPABASE_KEY } from "./env";
 import { reportError } from "./observability";
+import { viewShouldBeRecorded } from "./bot-filter";
 
 const rest = () => `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1`;
-const eq = (v: string) => `eq.${v}`;
 
 function headers(extra: Record<string, string> = {}): Record<string, string> {
   return {
@@ -76,7 +78,7 @@ function extractCountry(req: Request): string {
 }
 
 /** Gather all visitor metadata from the request. */
-export function getVisitorInfo(req: Request, path: string): VisitorInfo {
+function getVisitorInfoLocal(req: Request, path: string): VisitorInfo {
   return {
     ip: extractIp(req),
     ua: req.headers.get("user-agent") ?? "",
@@ -128,11 +130,12 @@ async function getProfileRole(profileId: string): Promise<string | null> {
  *   void recordTrackView(trackId, req, viewerId);
  *
  * The SQL function handles:
- *   - Bot filtering (empty/suspicious user agents)
  *   - Self-view exclusion (creator viewing own track)
  *   - New visitor detection
  *   - Domain extraction from referer
  *   - Device type classification
+ *
+ * Bot filtering is handled by shouldRecordView() from bot-filter.ts
  */
 export async function recordTrackView(
   trackId: string,
@@ -144,19 +147,10 @@ export async function recordTrackView(
     // Rule: Opt-out respected (DNT header)
     if (req.headers.get("dnt") === "1") return;
 
-    const info = getVisitorInfo(req, `/track/${trackId}`);
+    // 🛡️ BLOCK BOTS & SCRAPERS (centralized in bot-filter.ts)
+    if (!viewShouldBeRecorded(req)) return;
 
-    // 🛡️ BLOCK KNOWN BOTS & SCRAPERS
-    const botPatterns = /bot|crawler|spider|scraper|curl|wget|python-requests|go-http-client|java|facebookexternalhit|twitterbot|linkedinbot/i;
-    if (botPatterns.test(info.ua)) {
-      return; // Silently ignore bot traffic
-    }
-
-    // 🛡️ BLOCK EMPTY OR SUSPICIOUS USER AGENTS
-    if (info.ua.length < 10 || info.ua === "unknown") {
-      return;
-    }
-
+    const info = getVisitorInfoLocal(req, `/track/${trackId}`);
     const vid = viewerId && UUID_RE.test(viewerId) ? viewerId : await resolveViewerId(req);
 
     // Exclude admin and moderator views from analytics
@@ -187,6 +181,8 @@ export async function recordTrackView(
  *
  * Call from your profile page server component:
  *   void recordProfileView(profileId, req, viewerId);
+ *
+ * Bot filtering is handled by shouldRecordView() from bot-filter.ts
  */
 export async function recordProfileView(
   profileId: string,
@@ -197,19 +193,10 @@ export async function recordProfileView(
     // Rule: Opt-out respected (DNT header)
     if (req.headers.get("dnt") === "1") return;
 
-    const info = getVisitorInfo(req, `/profile/${profileId}`);
+    // 🛡️ BLOCK BOTS & SCRAPERS (centralized in bot-filter.ts)
+    if (!viewShouldBeRecorded(req)) return;
 
-    // 🛡️ BLOCK KNOWN BOTS & SCRAPERS
-    const botPatterns = /bot|crawler|spider|scraper|curl|wget|python-requests|go-http-client|java|facebookexternalhit|twitterbot|linkedinbot/i;
-    if (botPatterns.test(info.ua)) {
-      return; // Silently ignore bot traffic
-    }
-
-    // 🛡️ BLOCK EMPTY OR SUSPICIOUS USER AGENTS
-    if (info.ua.length < 10 || info.ua === "unknown") {
-      return;
-    }
-
+    const info = getVisitorInfoLocal(req, `/profile/${profileId}`);
     const vid = viewerId && UUID_RE.test(viewerId) ? viewerId : await resolveViewerId(req);
 
     // Exclude admin and moderator views from analytics
@@ -283,3 +270,6 @@ export async function getViewCount(
     unique: rows.reduce((sum, r) => sum + Number(r.unique_visitors), 0)
   };
 }
+
+// Re-export for external use
+export { isBotUserAgent, viewShouldBeRecorded } from "./bot-filter";

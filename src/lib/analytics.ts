@@ -1,3 +1,5 @@
+//  src/lib/analytics.ts
+
 export type Granularity = "hourly" | "daily" | "weekly" | "monthly";
 export type ComparisonMode = "none" | "previous" | "yoy";
 

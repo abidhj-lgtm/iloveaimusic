@@ -1,3 +1,5 @@
+// src/app/api/admin/digest/trigger/route.ts
+
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { adminIdentity } from "@/server/store/admin";

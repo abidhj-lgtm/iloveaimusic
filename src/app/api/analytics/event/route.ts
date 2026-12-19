@@ -1,3 +1,5 @@
+// src/app/api/analytics/event/route.ts
+
 import { NextRequest } from "next/server";
 import { SUPABASE_URL, SUPABASE_KEY } from "@/server/env";
 import { getVisitorInfo, rpc } from "@/server/analytics";

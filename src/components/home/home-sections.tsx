@@ -10,7 +10,7 @@ import { TrackGridCard } from "./track-grid-card";
 import { trackMatchesMood } from "@/lib/mood-aliases";
 import type { HomeData, HomeTrack } from "@/server/home-data";
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 24;
 type SortKey = "new" | "trending" | "liked";
 
 function sortTracks(tracks: HomeTrack[], sort: SortKey): HomeTrack[] {
@@ -74,7 +74,6 @@ function SortControl({
 }
 
 function FilteredSections({ data }: { data: HomeData }) {
-  // Deterministic initial state — identical on server and client. No URL read on mount.
   const [mood, setMood] = useState("all");
   const [sort, setSort] = useState<SortKey>("new");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -98,7 +97,7 @@ function FilteredSections({ data }: { data: HomeData }) {
           setVisibleCount((c) => Math.min(c + PAGE_SIZE, sorted.length));
         }
       },
-      { rootMargin: "200px" }
+      { rootMargin: "300px" }
     );
     io.observe(el);
     return () => io.disconnect();
@@ -115,7 +114,7 @@ function FilteredSections({ data }: { data: HomeData }) {
         <p>Be the first to upload a track and bring the feed to life.</p>
         <Link href="/create" className="hs-cta">Create Track</Link>
         <style jsx>{`
-          .hs-empty { max-width: 1240px; padding: 80px 24px; text-align: center; color: #f3eeff; }
+          .hs-empty { width: 100%; padding: 80px 32px; text-align: center; color: #f3eeff; }
           .hs-empty h2 { font-size: 24px; font-weight: 800; margin: 0 0 12px; }
           .hs-empty p { color: #a99ec9; margin: 0 0 24px; }
           .hs-cta {
@@ -158,29 +157,44 @@ function FilteredSections({ data }: { data: HomeData }) {
       </section>
 
       <style jsx>{`
+        /* ── fluid: fills the desktop viewport, no 1240px cap ── */
         .hs {
-          max-width: 1240px;
-          padding: 8px 24px 120px;
+          width: 100%;
+          max-width: none;
+          margin: 0;
+          padding: 8px 32px 120px;
           display: flex;
           flex-direction: column;
           gap: 44px;
           color: #f3eeff;
+          min-width: 0;
         }
+
         .hs-sec { min-width: 0; }
         .hs-sec-head {
           display: flex; align-items: center; justify-content: space-between;
-          gap: 16px; flex-wrap: wrap; margin-bottom: 16px;
+          gap: 16px; flex-wrap: wrap; margin-bottom: 18px;
         }
         .hs-sec-title {
           margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.02em;
         }
+
+        /* auto-fill adds columns as the viewport widens */
         .hs-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+          grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
           gap: 24px;
         }
         .hs-sentinel { height: 40px; }
 
+        @media (min-width: 2000px) {
+          .hs { padding: 8px 48px 120px; gap: 52px; }
+          .hs-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 28px; }
+        }
+        @media (max-width: 1024px) {
+          .hs { padding: 8px 24px 120px; gap: 36px; }
+          .hs-grid { gap: 18px; }
+        }
         @media (max-width: 768px) {
           .hs { padding: 8px 16px 140px; gap: 32px; }
           .hs-grid { grid-template-columns: repeat(2, 1fr); gap: 16px; }
@@ -197,7 +211,7 @@ function FilteredSections({ data }: { data: HomeData }) {
 export function HomeSections({ data }: { data: HomeData }) {
   if (!data || !data.all) {
     return (
-      <div style={{ padding: "80px 24px", textAlign: "center", color: "#f3eeff" }}>
+      <div style={{ width: "100%", padding: "80px 32px", textAlign: "center", color: "#f3eeff" }}>
         <h2 style={{ fontSize: 24, fontWeight: 800, marginBottom: 12 }}>Data unavailable.</h2>
         <p style={{ color: "#a99ec9" }}>Please try refreshing the page.</p>
       </div>

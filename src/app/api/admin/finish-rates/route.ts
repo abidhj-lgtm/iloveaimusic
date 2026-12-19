@@ -1,3 +1,5 @@
+// src/app/api/admin/finish-rates/route.ts
+
 import { NextRequest, NextResponse } from "next/server";
 import { SUPABASE_URL, SUPABASE_KEY } from "@/server/env";
 import { staffRole } from "@/server/staff-guard";
