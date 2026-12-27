@@ -1,3 +1,5 @@
+// src/app/[handle]/[slug]/page.tsx
+
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -141,8 +143,33 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
 
   const headersList = await nextHeaders();
   const cookieStore = await cookies();
-  void recordTrackView(publicId, new Request("http://internal", { headers: Object.fromEntries(headersList.entries()) }), cookieStore.get("session")?.value ?? null, "track_page");
-
+  
+  // Extract the real User-Agent and IP from the server headers
+  const userAgent = headersList.get("user-agent") ?? "";
+  const ip = headersList.get("x-forwarded-for")?.split(",")[0]?.trim() 
+    ?? headersList.get("x-real-ip") 
+    ?? headersList.get("cf-connecting-ip") 
+    ?? "unknown";
+  const referer = headersList.get("referer") ?? null;
+  
+  // Check bot filter BEFORE recording
+  const { viewShouldBeRecorded } = await import("@/server/bot-filter");
+  if (!viewShouldBeRecorded(userAgent)) {
+    // Bot detected — skip recording
+  } else {
+    // Record the view with extracted metadata
+    const { rpc } = await import("@/server/analytics");
+    void rpc("record_track_view", {
+      p_track_id: publicId,
+      p_viewer_id: cookieStore.get("session")?.value ?? null,
+      p_ip: ip,
+      p_ua: userAgent,
+      p_referer: referer,
+      p_landing_path: `/${handle}/${slug}`,
+      p_country: headersList.get("x-vercel-ip-country") ?? headersList.get("cf-ipcountry") ?? "unknown"
+    });
+  }
+  
   const { track: t, artist, likeCount, parentTrack, remixes } = data;
   const rights = await getRights(t.id).catch(() => null);
   const tags = trackTags(t);

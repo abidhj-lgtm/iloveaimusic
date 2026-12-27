@@ -6,8 +6,8 @@ import "server-only";
  * We do NOT block these agents from reading the site — SEO depends on them.
  */
 
-/** Set to true only if you discover real users arriving with a stripped UA. */
-const COUNT_EMPTY_UA_AS_BOT = true;
+/** Set to false to allow users with stripped/empty User-Agents (common on some mobile browsers). */
+const COUNT_EMPTY_UA_AS_BOT = false;
 
 const BOT_UA_RE = new RegExp(
   [

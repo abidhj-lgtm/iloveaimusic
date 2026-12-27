@@ -1,3 +1,5 @@
+// src/app/track/[id]/page.tsx
+
 import { redirect, notFound } from "next/navigation";
 import { getRepo } from "@/server/store";
 

@@ -1,82 +1,45 @@
-// src/app/api/analytics/event/route.ts
-
 import { NextRequest } from "next/server";
 import { SUPABASE_URL, SUPABASE_KEY } from "@/server/env";
-import { getVisitorInfo, rpc } from "@/server/analytics";
+import { rpc } from "@/server/analytics";
+import { viewShouldBeRecorded } from "@/server/bot-filter";
 
 export async function POST(req: NextRequest) {
   try {
-    // Rule: Opt-out respected
     if (req.headers.get("dnt") === "1") {
+      return new Response(null, { status: 200 });
+    }
+
+    // Bot filter: don't record views from crawlers
+    if (!viewShouldBeRecorded(req)) {
       return new Response(null, { status: 200 });
     }
 
     const body = await req.json();
     const { event, trackId, profileId, query, platform, context } = body;
 
-    // If this is a play event, record it and increment the play count
     if (event === "play" && trackId) {
-      const visitorInfo = getVisitorInfo(req, `/track/${trackId}`);
+      // 1. Record the view (bot filter already applied above)
+      const ua = req.headers.get("user-agent") ?? "";
+      const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+      const referer = req.headers.get("referer");
       
-      // 1. Record in track_views table
       await rpc("record_track_view", {
         p_track_id: trackId,
         p_viewer_id: null,
-        p_ip: visitorInfo.ip,
-        p_ua: visitorInfo.ua,
-        p_referer: visitorInfo.referer,
-        p_landing_path: visitorInfo.landingPath,
-        p_country: visitorInfo.country
+        p_ip: ip,
+        p_ua: ua,
+        p_referer: referer,
+        p_landing_path: `/track/${trackId}`,
+        p_country: "unknown"
       });
 
-      // 2. INCREMENT the 'plays' column using Supabase RPC for atomic operation
-      try {
-        await rpc("increment_track_plays", { p_track_id: trackId });
-      } catch (err) {
-        console.error("[Analytics] Failed to increment plays via RPC:", err);
-        // Fallback: manual increment
-        try {
-          const { resolveTrackId } = await import("@/server/store");
-          const realTrackId = await resolveTrackId(trackId);
-          
-          if (realTrackId) {
-            const fetchRes = await fetch(`${SUPABASE_URL}/rest/v1/tracks?id=eq.${realTrackId}&select=plays`, {
-              headers: { 
-                apikey: SUPABASE_KEY, 
-                Authorization: `Bearer ${SUPABASE_KEY}`, 
-                Accept: "application/json" 
-              },
-              cache: "no-store"
-            });
-            
-            if (fetchRes.ok) {
-              const rows = await fetchRes.json();
-              if (rows && rows.length > 0) {
-                const currentPlays = Number(rows[0].plays ?? 0);
-                
-                await fetch(`${SUPABASE_URL}/rest/v1/tracks?id=eq.${realTrackId}`, {
-                  method: "PATCH",
-                  headers: {
-                    apikey: SUPABASE_KEY,
-                    Authorization: `Bearer ${SUPABASE_KEY}`,
-                    "Content-Type": "application/json",
-                    Prefer: "return=minimal"
-                  },
-                  body: JSON.stringify({ plays: currentPlays + 1 }),
-                  cache: "no-store"
-                });
-              }
-            }
-          }
-        } catch (fallbackErr) {
-          console.error("[Analytics] Fallback increment also failed:", fallbackErr);
-        }
-      }
+      // 2. Atomically increment plays
+      await rpc("increment_track_plays", { p_track_id: trackId });
       
       return new Response(null, { status: 200 });
     }
 
-    // For other events (like, comment, search, share), store in user_events
+    // Other events
     const payload: any = {
       event_type: event,
       created_at: new Date().toISOString()
