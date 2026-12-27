@@ -55,6 +55,23 @@ async function req(
   return Array.isArray(parsed) ? parsed : [parsed];
 }
 
+// Fast row counter using Supabase's exact count header (no row fetching)
+async function countTable(table: string): Promise<number> {
+  try {
+    const res = await fetch(`${rest()}/${table}?select=id&limit=1`, {
+      headers: { ...H(), Prefer: "count=exact" },
+      cache: "no-store"
+    });
+    if (!res.ok) return 0;
+    const range = res.headers.get("content-range");
+    if (range) {
+      const match = /\/(\d+)$/.exec(range);
+      if (match) return parseInt(match[1], 10);
+    }
+    return 0;
+  } catch { return 0; }
+}
+
 // Added RPC helper with cache-busting headers for live data
 async function rpc(fn: string, args: Record<string, unknown>): Promise<any> {
   try {
@@ -130,8 +147,9 @@ export interface Overview {
     creators: number; admins: number; official: number; suspended: number; unverified: number;
     tracks: number; live: number; hidden: number; deleted: number;
     plays: number; likes: number; comments: number;
+    trackPageViews: number; // NEW
     playsToday: number; creatorsToday: number; tracksToday: number;
-    totalVisitors: number; // Added to prevent TS errors
+    totalVisitors: number;
   };
   series: { day: string; signups: number; uploads: number }[];
   sources: { key: string; label: string; count: number }[];
@@ -464,7 +482,8 @@ function paginate<T>(rows: T[], page = 1, perPage = 25): Page<T> {
 }
 
 export async function platformOverview(): Promise<Overview> {
-  const s = await loadSnap();
+  // Force fresh data from DB, bypassing the 5-second snapshot cache
+  const s = await loadSnap(true);
   const creators = buildCreators(s);
   const tracks = buildTracks(s);
 
@@ -515,6 +534,9 @@ export async function platformOverview(): Promise<Overview> {
 
   const userCreators = creators.filter((c) => c.role === "user");
 
+  // Instant count using Supabase headers
+  const trackPageViews = await countTable("track_views");
+
   return {
     totals: {
       creators: userCreators.length,
@@ -526,9 +548,11 @@ export async function platformOverview(): Promise<Overview> {
       live: live.length,
       hidden: tracks.filter((t) => t.state === "hidden").length,
       deleted: tracks.filter((t) => t.state === "deleted").length,
-      plays: live.reduce((a, t) => a + t.plays, 0),
+      // Use tracks.plays directly — real play counts, not page views
+      plays: live.reduce((a, t) => a + num(t?.plays), 0),
       likes: totalLikes,
       comments: live.reduce((a, t) => a + t.comments, 0),
+      trackPageViews, // NEW: actual page view count
       playsToday: 0,
       creatorsToday: userCreators.filter((c) => dayKey(c.createdAt) === today).length,
       tracksToday: tracks.filter((t) => dayKey(t.createdAt) === today).length,

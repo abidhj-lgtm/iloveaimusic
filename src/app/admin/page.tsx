@@ -2426,13 +2426,13 @@ const [liveMix, setLiveMix] = useState<{
   }, [gate]);
 
   /* ── loaders ── */
-  const loadOverview = useCallback(async () => {
-    setOvLoading(true); setOvErr("");
-    const d = await jget("/api/admin/overview");
-    if (d.ok) { setOv(d.overview); setActivity(d.activity ?? []); }
-    else setOvErr(d.error ?? "Could not load the overview.");
-    setOvLoading(false);
-  }, []);
+const loadOverview = useCallback(async (silent = false) => {
+  if (!silent) { setOvLoading(true); setOvErr(""); }
+  const d = await jget("/api/admin/overview");
+  if (d.ok) { setOv(d.overview); setActivity(d.activity ?? []); }
+  else if (!silent) setOvErr(d.error ?? "Could not load the overview.");
+  if (!silent) setOvLoading(false);
+}, []);
 
   /* Source mix counts the published catalog only — hidden and deleted stay out of the ring. */
 const loadSourceMix = useCallback(async () => {
@@ -2488,7 +2488,14 @@ const loadSourceMix = useCallback(async () => {
     setRLoading(false);
   }, []);
 
-  useEffect(() => { if (gate === "ok" && tab === "overview") void loadOverview(); }, [gate, tab, loadOverview]);
+useEffect(() => { 
+  if (gate === "ok" && tab === "overview") {
+    void loadOverview();
+    // Poll every 15 seconds to keep plays and page views fresh
+    const id = setInterval(() => void loadOverview(true), 15000);
+    return () => clearInterval(id);
+  }
+}, [gate, tab, loadOverview]);
   useEffect(() => { if (gate === "ok" && tab === "overview") void loadSourceMix(); }, [gate, tab, loadSourceMix]);
   useEffect(() => { if (gate === "ok" && tab === "creators") void loadCreators(1); }, [gate, tab, cQ, cFilter, cSort, cMeta.perPage]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (gate === "ok" && tab === "tracks") void loadTracks(1); }, [gate, tab, tQ, tFilter, tSource, tSort, tMeta.perPage]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2756,7 +2763,7 @@ const loadSourceMix = useCallback(async () => {
             ) : ov ? (
               <>
                 <div className="adm-stats">
-<StatTile icon={<Users size={14} />} label="Unique browsers" value={ov.totals.totalVisitors} tone="var(--cyan)" foot="lifetime · bots not filtered" />
+<StatTile icon={<Users size={14} />} label="Creators" value={ov.totals.creators} tone="var(--cyan)" delta={ov.totals.creatorsToday} foot={`${ov.totals.unverified} unverified`} />
 <StatTile icon={<Play size={14} />} label="Total plays" value={liveMix?.plays ?? 0} tone="var(--violet)" foot="real plays · live catalog" />
 <StatTile icon={<Eye size={14} />} label="Track page views" value={ov.totals.plays} tone="var(--amber)" foot="page opens, not plays" />
                   <StatTile icon={<Music2 size={14} />} label="Live tracks" value={ov.totals.live} tone="var(--magenta)" delta={ov.totals.tracksToday} foot={`${ov.totals.tracks} total · ${ov.totals.hidden} hidden · ${ov.totals.deleted} deleted`} />
