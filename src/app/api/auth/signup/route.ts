@@ -1,3 +1,5 @@
+// src/app/api/auth/signup/route.ts
+
 import { NextRequest } from "next/server";
 import { signup } from "@/server/auth-service";
 import { signupSchema, firstIssue } from "@/server/validation";

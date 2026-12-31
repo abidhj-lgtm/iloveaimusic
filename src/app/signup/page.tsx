@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, Suspense } from "react";
 import Link from "next/link";
+import Script from "next/script";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AtSign, Lock, Eye, EyeOff, User, ArrowRight, Sparkles, ShieldCheck } from "lucide-react";
 import { useStore, useToast } from "@/lib/store";
@@ -35,7 +36,7 @@ export function AuthShell({ children, headline, sub, accent = "brand" }: {
 }
 
 function SignupContent() {
-  const { signup, googleEnabled } = useStore();
+  const { googleEnabled } = useStore();
   const toast = useToast();
   const router = useRouter();
   const params = useSearchParams();
@@ -49,6 +50,7 @@ function SignupContent() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [shake, setShake] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
 
   const fail = (msg: string) => {
     setError(msg);
@@ -62,17 +64,36 @@ function SignupContent() {
     if (!name.trim() || !email.trim() || !pass || !confirm) return fail("All fields are required.");
     if (pass !== confirm) return fail("Passwords do not match.");
     if (pass.length < 8) return fail("Password must be at least 8 characters.");
+    if (!turnstileToken) return fail("Please complete the security check.");
 
     setBusy(true);
-    const res = await signup(name, email, pass);
-    setBusy(false);
+    try {
+      const res = await fetch("/api/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ 
+          name: name.trim(), 
+          email: email.trim().toLowerCase(), 
+          password: pass, 
+          turnstileToken 
+        }),
+      });
+      const data = await res.json();
+      setBusy(false);
 
-    if (!res.ok) {
-      return fail(res.error || "Signup failed.");
+      if (!res.ok) {
+        // Reset the widget on failure so the user can solve it again
+        setTurnstileToken(""); 
+        return fail(data.error || "Signup failed.");
+      }
+
+      toast.push({ kind: "ok", msg: "Account created! Check your email for the verification link." });
+      router.push(`/verify?email=${encodeURIComponent(email.trim().toLowerCase())}`);
+    } catch (err) {
+      setBusy(false);
+      setTurnstileToken("");
+      fail("Network error. Please try again.");
     }
-
-    toast.push({ kind: "ok", msg: "Account created! Check your email for the verification link." });
-    router.push(`/verify?email=${encodeURIComponent(email.trim().toLowerCase())}`);
   };
 
   return (
@@ -80,6 +101,12 @@ function SignupContent() {
       headline="Create your studio." 
       sub="Sign up with your Gmail — we'll send a verification link before your first login."
     >
+      {/* 1. Load the Cloudflare Turnstile script */}
+      <Script 
+        src="https://challenges.cloudflare.com/turnstile/v0/api.js" 
+        strategy="afterInteractive" 
+      />
+
       <form className={`auth-card${shake ? " shake" : ""}`} onSubmit={submit}>
         <div className="field">
           <label className="label" htmlFor="su-name">Artist name</label>
@@ -116,9 +143,19 @@ function SignupContent() {
           </div>
         </div>
 
+        {/* 2. Turnstile Widget */}
+        <div 
+          className="cf-turnstile"
+          data-sitekey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ""}
+          data-callback={(token: string) => setTurnstileToken(token)}
+          data-expired-callback={() => setTurnstileToken("")}
+          style={{ marginBottom: "16px", marginTop: "8px" }}
+        />
+
         {error && <div className="notice err">{error}</div>}
 
-        <button className="btn btn-brand wfull" type="submit" disabled={busy}>
+        {/* 3. Disabled until CAPTCHA is solved */}
+        <button className="btn btn-brand wfull" type="submit" disabled={busy || !turnstileToken}>
           {busy ? <Spinner size={16} /> : <ArrowRight size={16} />}
           <span>{busy ? "Creating account…" : "Create account"}</span>
         </button>
