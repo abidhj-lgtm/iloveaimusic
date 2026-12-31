@@ -1,5 +1,3 @@
-// src/app/api/auth/signup/route.ts
-
 import { NextRequest } from "next/server";
 import { signup } from "@/server/auth-service";
 import { signupSchema, firstIssue } from "@/server/validation";
@@ -31,17 +29,29 @@ export async function POST(req: NextRequest) {
       secret: process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY,
       response: turnstileToken,
       remoteip: ip,
+      action: "signup", // Prevents token replay from other pages
     }),
   });
   
   const turnstileData = await turnstileRes.json();
   if (!turnstileData.success) {
+    console.error("[Signup] Turnstile failed:", turnstileData["error-codes"]);
     return fail("CAPTCHA verification failed. Please try again.", 403, "captcha");
   }
 
   // 2. Proceed with validation and signup ONLY if CAPTCHA passes
   const parsed = signupSchema.safeParse(body);
   if (!parsed.success) return fail(firstIssue(parsed.error), 400, "validation");
+
+  // 3. Block known disposable email domains
+  const disposableDomains = new Set([
+    "mailinator.com", "temp-mail.org", "guerrillamail.com", "10minutemail.com", 
+    "yopmail.com", "throwawaymail.com", "tempmail.net", "sharklasers.com"
+  ]);
+  const emailDomain = parsed.data.email.split("@")[1]?.toLowerCase();
+  if (emailDomain && disposableDomains.has(emailDomain)) {
+    return fail("Please use a permanent email address.", 400, "disposable_email");
+  }
 
   const boxId = readDevBox(req) ?? newToken();
   try {

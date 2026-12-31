@@ -11,7 +11,7 @@ export const signupSchema = z.object({
   name: nameSchema, 
   email: emailSchema, 
   password: passwordSchema,
-  turnstileToken: z.string().optional() // Allows the CAPTCHA token to pass validation
+  turnstileToken: z.string().min(1, "Please complete the security check.")
 });
 export const loginSchema = z.object({ email: emailSchema, password: z.string().min(1, "Enter your password.").max(200) });
 export const emailOnlySchema = z.object({ email: emailSchema });
