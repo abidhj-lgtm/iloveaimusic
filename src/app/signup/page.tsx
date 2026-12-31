@@ -155,7 +155,7 @@ function SignupContent() {
         {error && <div className="notice err">{error}</div>}
 
         {/* 3. Disabled until CAPTCHA is solved */}
-        <button className="btn btn-brand wfull" type="submit" disabled={busy || !turnstileToken}>
+        <button className="btn btn-brand wfull" type="submit" disabled={busy}>
           {busy ? <Spinner size={16} /> : <ArrowRight size={16} />}
           <span>{busy ? "Creating account…" : "Create account"}</span>
         </button>
