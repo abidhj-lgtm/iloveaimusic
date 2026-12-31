@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, Suspense } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import Link from "next/link";
 import Script from "next/script";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -51,12 +51,47 @@ function SignupContent() {
   const [error, setError] = useState("");
   const [shake, setShake] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
+  
+  const turnstileRef = useRef<HTMLDivElement>(null);
+  const turnstileWidgetId = useRef<string | null>(null);
 
   const fail = (msg: string) => {
     setError(msg);
     setShake(true);
     setTimeout(() => setShake(false), 500);
   };
+
+  // Initialize Turnstile widget explicitly
+  useEffect(() => {
+    if (!turnstileRef.current || typeof window === "undefined" || !window.turnstile) return;
+    if (turnstileWidgetId.current) return; // Already initialized
+
+    const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+    if (!siteKey) {
+      console.error("Turnstile site key missing");
+      return;
+    }
+
+    turnstileWidgetId.current = window.turnstile.render(turnstileRef.current, {
+      sitekey: siteKey,
+      callback: (token: string) => {
+        setTurnstileToken(token);
+      },
+      "expired-callback": () => {
+        setTurnstileToken("");
+      },
+      "error-callback": () => {
+        setTurnstileToken("");
+      }
+    });
+
+    return () => {
+      if (turnstileWidgetId.current && window.turnstile) {
+        window.turnstile.remove(turnstileWidgetId.current);
+        turnstileWidgetId.current = null;
+      }
+    };
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,8 +117,11 @@ function SignupContent() {
       setBusy(false);
 
       if (!res.ok) {
-        // Reset the widget on failure so the user can solve it again
-        setTurnstileToken(""); 
+        setTurnstileToken("");
+        // Reset the widget for retry
+        if (turnstileWidgetId.current && window.turnstile) {
+          window.turnstile.reset(turnstileWidgetId.current);
+        }
         return fail(data.error || "Signup failed.");
       }
 
@@ -92,6 +130,9 @@ function SignupContent() {
     } catch (err) {
       setBusy(false);
       setTurnstileToken("");
+      if (turnstileWidgetId.current && window.turnstile) {
+        window.turnstile.reset(turnstileWidgetId.current);
+      }
       fail("Network error. Please try again.");
     }
   };
@@ -101,7 +142,6 @@ function SignupContent() {
       headline="Create your studio." 
       sub="Sign up with your Gmail — we'll send a verification link before your first login."
     >
-      {/* 1. Load the Cloudflare Turnstile script */}
       <Script 
         src="https://challenges.cloudflare.com/turnstile/v0/api.js" 
         strategy="afterInteractive" 
@@ -143,19 +183,11 @@ function SignupContent() {
           </div>
         </div>
 
-        {/* 2. Turnstile Widget */}
-        <div 
-          className="cf-turnstile"
-          data-sitekey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ""}
-          data-callback={(token: string) => setTurnstileToken(token)}
-          data-expired-callback={() => setTurnstileToken("")}
-          style={{ marginBottom: "16px", marginTop: "8px" }}
-        />
+        <div ref={turnstileRef} style={{ marginBottom: "16px", marginTop: "8px" }} />
 
         {error && <div className="notice err">{error}</div>}
 
-        {/* 3. Disabled until CAPTCHA is solved */}
-        <button className="btn btn-brand wfull" type="submit" disabled={busy}>
+        <button className="btn btn-brand wfull" type="submit" disabled={busy || !turnstileToken}>
           {busy ? <Spinner size={16} /> : <ArrowRight size={16} />}
           <span>{busy ? "Creating account…" : "Create account"}</span>
         </button>
