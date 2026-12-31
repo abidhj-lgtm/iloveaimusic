@@ -169,7 +169,7 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
       p_country: headersList.get("x-vercel-ip-country") ?? headersList.get("cf-ipcountry") ?? "unknown"
     });
   }
-  
+
   const { track: t, artist, likeCount, parentTrack, remixes } = data;
   const rights = await getRights(t.id).catch(() => null);
   const tags = trackTags(t);
@@ -275,7 +275,7 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
               </div>
 
               {t.background && <p className="seo-lead">{t.background.split(". ")[0]}.</p>}
-              <TrackActions trackId={t.id} />
+              <TrackActions trackId={t.id} plays={t.plays} />
               
               {/* ── Comments moved here for better engagement ── */}
               <div style={{ marginTop: "24px" }}>

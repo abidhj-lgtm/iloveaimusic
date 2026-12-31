@@ -41,16 +41,19 @@ export async function GET(req: NextRequest) {
     const { profile } = await adminIdentity(viewer?.id ?? null);
     if (!profile) return fail("Staff access required.", 403, "forbidden");
 
-    const [overview, activity, lifetimeVisitors] = await Promise.all([
-      platformOverview(),
-      recentActivity(14),
-      rpc("get_lifetime_visitors", {})
-    ]);
+const [overview, activity, lifetimeVisitors, profileViewStats] = await Promise.all([
+  platformOverview(),
+  recentActivity(14),
+  rpc("get_lifetime_visitors", {}),
+  rpc("get_profile_view_stats", {})
+]);
 
-    // Add lifetime visitors to the totals
-    if (overview?.totals) {
-      overview.totals.totalVisitors = Number(lifetimeVisitors ?? 0);
-    }
+// Add lifetime visitors and profile views to the totals
+if (overview?.totals) {
+  overview.totals.totalVisitors = Number(lifetimeVisitors ?? 0);
+  const pvs = Array.isArray(profileViewStats) ? profileViewStats[0] : profileViewStats;
+  overview.totals.profileViews = Number(pvs?.total_views ?? 0);
+}
 
     return ok({ overview, activity, role: profile.role });
   } catch (err) {

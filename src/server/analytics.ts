@@ -78,6 +78,10 @@ function extractCountry(req: Request): string {
 }
 
 /** Gather all visitor metadata from the request. */
+export function getVisitorInfo(req: Request, path: string): VisitorInfo {
+  return getVisitorInfoLocal(req, path);
+}
+
 function getVisitorInfoLocal(req: Request, path: string): VisitorInfo {
   return {
     ip: extractIp(req),

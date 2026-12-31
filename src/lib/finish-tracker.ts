@@ -1,5 +1,3 @@
-//   src/lib/finish-tracker.ts
-
 "use client";
 
 /**
@@ -9,8 +7,8 @@
  * progresses through a track. Deduplicates per (track, visitor, milestone, day)
  * server-side, so repeat listens don't inflate numbers.
  *
- * CRITICAL: must NOT fire during hover previews. The player store passes
- * `isPreview` and we bail out immediately if true.
+ * CRITICAL: must NOT fire during hover previews. The player passes `isPreview`
+ * and we bail out immediately if true.
  */
 
 const VISITOR_KEY = "iloveai:visitor-hash";
@@ -40,29 +38,26 @@ interface TrackerState {
   lastListened: number;
 }
 
-let state: TrackerState = {
-  trackId: null,
-  duration: 0,
-  fired: new Set(),
-  pending: [],
-  flushTimer: null,
-  lastListened: 0
-};
-
-function reset() {
-  if (state.flushTimer) window.clearTimeout(state.flushTimer);
-  state = {
+function blankState(): TrackerState {
+  return {
     trackId: null,
     duration: 0,
-    fired: new Set(),
+    fired: new Set<number>(),
     pending: [],
     flushTimer: null,
     lastListened: 0
   };
 }
 
+let state: TrackerState = blankState();
+
+function reset() {
+  if (state.flushTimer !== null) window.clearTimeout(state.flushTimer);
+  state = blankState();
+}
+
 function scheduleFlush() {
-  if (state.flushTimer) return;
+  if (state.flushTimer !== null) return;
   state.flushTimer = window.setTimeout(() => {
     state.flushTimer = null;
     void flush();
@@ -71,6 +66,13 @@ function scheduleFlush() {
 
 async function flush() {
   if (state.pending.length === 0 || !state.trackId) return;
+
+  // Snapshot everything BEFORE the first await. startFinishTracking() calls
+  // flush() then reset() synchronously, so reading state inside the loop would
+  // credit this track's milestones to the next track.
+  const trackId = state.trackId;
+  const duration = state.duration;
+  const listened = state.lastListened;
   const batch = state.pending.splice(0, 4);
   const visitorHash = getVisitorHash();
 
@@ -79,17 +81,11 @@ async function flush() {
       await fetch("/api/tracks/finish", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          trackId: state.trackId,
-          visitorHash,
-          milestone,
-          duration: state.duration,
-          listened: state.lastListened
-        }),
+        body: JSON.stringify({ trackId, visitorHash, milestone, duration, listened }),
         keepalive: true
       });
     } catch {
-      // Silently drop — never block playback
+      // Silently drop — never block playback.
     }
   }
 }
@@ -99,7 +95,8 @@ async function flush() {
  */
 export function startFinishTracking(trackId: string, duration: number) {
   if (!trackId || !Number.isFinite(duration) || duration < 1) return;
-  // Flush any pending events from the previous track first
+  // Flush pending milestones from the previous track first. flush() captures
+  // its snapshot synchronously, so the reset below cannot corrupt it.
   void flush();
   reset();
   state.trackId = trackId;
@@ -107,7 +104,7 @@ export function startFinishTracking(trackId: string, duration: number) {
 }
 
 /**
- * Stop tracking (track ended, paused for a long time, or user navigated away).
+ * Stop tracking (track ended, long pause, or navigation away).
  * Flushes remaining milestones.
  */
 export function stopFinishTracking() {
@@ -116,13 +113,14 @@ export function stopFinishTracking() {
 }
 
 /**
- * Update current time. Called on every timeupdate from the player.
- * If `isPreview` is true, we do nothing — previews never count.
+ * Update current time. Called on every tick from the player.
+ * If `isPreview` is true we do nothing — previews never count.
  */
 export function updateFinishProgress(currentTime: number, isPreview: boolean) {
   if (isPreview || !state.trackId || state.duration < 1) return;
-  state.lastListened = currentTime;
+  if (!Number.isFinite(currentTime) || currentTime < 0) return;
 
+  state.lastListened = currentTime;
   const pct = (currentTime / state.duration) * 100;
 
   for (const m of MILESTONES) {
@@ -136,40 +134,55 @@ export function updateFinishProgress(currentTime: number, isPreview: boolean) {
 }
 
 /**
- * Force-flush on page unload (so the 100% milestone isn't lost).
- * Call from a beforeunload / visibilitychange handler.
+ * Force-flush on page unload so the 100% milestone isn't lost.
+ * sendBeacon survives unload; fetch is routinely cancelled there.
  */
 export function flushOnUnload() {
   if (state.pending.length === 0 || !state.trackId) return;
+
+  const trackId = state.trackId;
+  const duration = state.duration;
+  const listened = state.lastListened;
   const visitorHash = getVisitorHash();
   const payload = state.pending.map((milestone) => ({
-    trackId: state.trackId,
+    trackId,
     visitorHash,
     milestone,
-    duration: state.duration,
-    listened: state.lastListened
+    duration,
+    listened
   }));
+  state.pending = [];
 
-  // Use sendBeacon for reliability during unload
-  if (typeof navigator !== "undefined" && navigator.sendBeacon) {
-    try {
-      const blob = new Blob([JSON.stringify({ batch: payload })], { type: "application/json" });
-      // sendBeacon doesn't support custom headers, so we send a single combined call
-      // The API will need a batch endpoint — for now, we fire individual keepalive fetches
-      for (const p of payload) {
-        void fetch("/api/tracks/finish", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(p),
-          keepalive: true
-        });
+  const canBeacon =
+    typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function";
+
+  for (const p of payload) {
+    const body = JSON.stringify(p);
+    let sent = false;
+    if (canBeacon) {
+      try {
+        sent = navigator.sendBeacon(
+          "/api/tracks/finish",
+          new Blob([body], { type: "application/json" })
+        );
+      } catch {
+        sent = false;
       }
-    } catch { /* ignore */ }
+    }
+    if (!sent) {
+      void fetch("/api/tracks/finish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+        keepalive: true
+      }).catch(() => {});
+    }
   }
+
   reset();
 }
 
-// Auto-flush when the page is hidden
+// Auto-flush when the page is hidden or unloading.
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) void flush();

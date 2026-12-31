@@ -1,6 +1,9 @@
+// src/components/track-island.tsx
+
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { startFinishTracking, updateFinishProgress, stopFinishTracking } from "@/lib/finish-tracker";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -29,7 +32,7 @@ function useGate() {
   };
 }
 
-export function TrackActions({ trackId }: { trackId: string }) {
+export function TrackActions({ trackId, plays }: { trackId: string; plays?: number }) {
   const store = useStore();
   const toast = useToast();
   const player = usePlayer();
@@ -39,6 +42,10 @@ export function TrackActions({ trackId }: { trackId: string }) {
   const track = state.tracks.find((t) => t.id === trackId);
   const [confirmDel, setConfirmDel] = useState(false);
   if (!track) return null;
+
+  // The server-rendered count is authoritative. The store copy arrives from a
+  // separate /api/tracks fetch and can lag behind or omit the column.
+  const playCount = Number.isFinite(plays as number) ? Number(plays) : Number(track.plays ?? 0);
 
   const artist = userById(track.userId);
   const liked = isLiked(track.id);
@@ -62,9 +69,9 @@ export function TrackActions({ trackId }: { trackId: string }) {
   return (
     <>
       <div className="stat-row seo-stats">
-        <span className="stat-plays" title={`${track.plays.toLocaleString()} plays`}>
+        <span className="stat-plays" title={`${playCount.toLocaleString()} plays`}>
           <span className="stat-eq" aria-hidden><i /><i /><i /><i /></span>
-          <strong>{formatCount(track.plays)}</strong> plays
+          <strong>{formatCount(playCount)}</strong> plays
         </span>
         <span className={`stat-loves${liked ? " on" : ""}`} title={`${likeCount(track).toLocaleString()} loves`}>
           <Heart size={14} fill="currentColor" />
@@ -166,47 +173,87 @@ export function TrackEmbed({ trackId, youtubeId, autoplay = false }: { trackId: 
   const containerRef = useRef<HTMLDivElement>(null);
   const ytPlayerRef = useRef<any>(null);
   const hasCountedRef = useRef(false);
-  
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const trackingRef = useRef(false);
+
   const active = player.track?.id === trackId && player.playing;
+
+  const stopPoll = useCallback(() => {
+    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+  }, []);
+
+  // YouTube reports duration 0 until metadata lands, so retry until it is real.
+  const beginTracking = useCallback((yt: any) => {
+    if (trackingRef.current) return true;
+    const dur = Number(yt?.getDuration?.() ?? 0);
+    if (!Number.isFinite(dur) || dur < 1) return false;
+    startFinishTracking(trackId, dur);
+    trackingRef.current = true;
+    return true;
+  }, [trackId]);
+
+  const startPoll = useCallback((yt: any) => {
+    stopPoll();
+    pollRef.current = setInterval(() => {
+      try {
+        if (!beginTracking(yt)) return;
+        const t = Number(yt?.getCurrentTime?.() ?? 0);
+        if (Number.isFinite(t)) updateFinishProgress(t, false);
+      } catch { /* never block playback */ }
+    }, 1000);
+  }, [beginTracking, stopPoll]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const w = window as any;
-    
+
     const initPlayer = () => {
       if (!containerRef.current || ytPlayerRef.current) return;
-      
+
       ytPlayerRef.current = new w.YT.Player(containerRef.current, {
         videoId: youtubeId,
-        playerVars: { 
-          playsinline: 1, 
-          controls: 1, 
-          rel: 0, 
+        playerVars: {
+          playsinline: 1,
+          controls: 1,
+          rel: 0,
           modestbranding: 1,
-          autoplay: autoplay ? 1 : 0, // 🎵 Native YouTube autoplay when requested
-          mute: autoplay ? 1 : 0      // Mute on autoplay (browsers require this for autoplay to work)
+          autoplay: autoplay ? 1 : 0,
+          mute: autoplay ? 1 : 0
         },
         events: {
           onReady: (event: any) => {
-            // If autoplay was requested but browser blocked it, try unmuting after user interaction
             if (autoplay) {
               try { event.target.unMute(); } catch {}
+              if (beginTracking(event.target)) startPoll(event.target);
             }
           },
           onStateChange: (event: any) => {
+            const yt = event.target;
+
             // 1 = Playing
-            if (event.data === 1 && !hasCountedRef.current) {
-              hasCountedRef.current = true;
-              import("@/lib/analytics-client").then(({ trackPlay }) => {
-                trackPlay(trackId, "youtube_embed");
-              });
+            if (event.data === 1) {
+              if (!hasCountedRef.current) {
+                hasCountedRef.current = true;
+                import("@/lib/analytics-client").then(({ trackPlay }) => {
+                  trackPlay(trackId, "youtube_embed");
+                });
+              }
+              beginTracking(yt);
+              startPoll(yt);
             }
-            // 2 = Paused
-            if (event.data === 2) {
-              hasCountedRef.current = false;
-            }
-            // 0 = Ended → Auto-advance ONLY if the user has Autoplay ON
+
+            // 2 = Paused — same listen, keep the flag and the milestone set.
+            if (event.data === 2) stopPoll();
+
+            // 0 = Ended — force the 100% milestone, then close the listen.
             if (event.data === 0) {
+              stopPoll();
+              try {
+                const dur = Number(yt?.getDuration?.() ?? 0);
+                if (trackingRef.current && dur >= 1) updateFinishProgress(dur, false);
+              } catch {}
+              stopFinishTracking();
+              trackingRef.current = false;
               hasCountedRef.current = false;
               if (getAutoplayEnabled()) {
                 try { player.playNext(); } catch {}
@@ -221,29 +268,33 @@ export function TrackEmbed({ trackId, youtubeId, autoplay = false }: { trackId: 
       initPlayer();
     } else {
       const prev = typeof w.onYouTubeIframeAPIReady === "function" ? w.onYouTubeIframeAPIReady : null;
-      w.onYouTubeIframeAPIReady = () => { 
-        prev?.(); 
-        initPlayer(); 
-      };
-      const tag = document.createElement("script");
-      tag.src = "https://www.youtube.com/iframe_api";
-      tag.async = true;
-      document.head.appendChild(tag);
+      w.onYouTubeIframeAPIReady = () => { prev?.(); initPlayer(); };
+      if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
+        const tag = document.createElement("script");
+        tag.src = "https://www.youtube.com/iframe_api";
+        tag.async = true;
+        document.head.appendChild(tag);
+      }
     }
 
     return () => {
+      stopPoll();
+      stopFinishTracking();
+      trackingRef.current = false;
+      hasCountedRef.current = false;
       if (ytPlayerRef.current) {
         try { ytPlayerRef.current.destroy(); } catch {}
         ytPlayerRef.current = null;
       }
     };
-  }, [youtubeId, trackId]);
+  }, [youtubeId, trackId, autoplay, beginTracking, startPoll, stopPoll]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (active && ytPlayerRef.current) {
+      stopPoll();
       try { ytPlayerRef.current.pauseVideo(); } catch {}
     }
-  }, [active]);
+  }, [active, stopPoll]);
 
   return (
     <section className="section seo-section" id="watch">

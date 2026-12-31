@@ -1,3 +1,5 @@
+// src/app/api/auth/google/callback/route.ts
+
 import { NextRequest, NextResponse } from "next/server";
 import { GOOGLE_ENABLED, OAUTH_STATE_COOKIE, SITE_URL } from "@/server/env";
 import { exchangeGoogleCode, loginWithGoogleProfile } from "@/server/auth-service";

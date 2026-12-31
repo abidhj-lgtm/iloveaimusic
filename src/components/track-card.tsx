@@ -1,3 +1,5 @@
+// src/components/track-card.tsx
+
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";

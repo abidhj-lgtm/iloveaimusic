@@ -1124,3 +1124,149 @@
   .pp-detail .adm-line-yaxis { flex-basis: 46px; font-size: 9px; }
   .pp-detail .adm-line-xaxis { margin-left: 54px; }
 }
+
+/* ── finish-rate funnel ────────────────────────────────────── */
+.adm-funnel {
+  display: flex; flex-direction: column; gap: 3px;
+  min-width: 150px; max-width: 260px;
+}
+.adm-funnel-bar {
+  height: 7px; min-width: 2px; border-radius: 99px;
+  transition: width .35s cubic-bezier(.2,.8,.2,1);
+}
+.adm-funnel-labels {
+  display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px;
+  font-size: 9.5px; font-weight: 700; color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.adm-finish-pill {
+  display: inline-flex; align-items: center;
+  padding: 3px 9px; border-radius: 99px; border: 1px solid transparent;
+  font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+.adm-finish-table td { vertical-align: top; }
+.adm-audience-stats,
+.adm-retention-stats { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+
+@media (max-width: 768px) {
+  .adm-funnel { max-width: none; }
+  .adm-finish-table thead { display: none; }
+  .adm-finish-table tbody tr {
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 14px 16px; margin-bottom: 10px;
+    background: var(--surf); border: 1px solid var(--line); border-radius: 14px;
+  }
+  .adm-finish-table tbody td {
+    display: flex; flex-direction: column; gap: 2px;
+    padding: 0; text-align: left !important;
+  }
+  .adm-finish-table tbody td::before {
+    content: attr(data-label);
+    font-size: 9.5px; font-weight: 800; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--faint);
+  }
+  .adm-finish-table tbody td:first-child::before { display: none; }
+}
+
+/* ── finish-rate funnel ────────────────────────────────────── */
+.adm-funnel-legend {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 7px 16px;
+  margin: 0 0 14px; padding: 9px 13px; border-radius: 11px;
+  background: linear-gradient(100deg, rgba(139,92,246,.07), rgba(34,211,238,.04));
+  border: 1px solid var(--line);
+  font-size: 10.5px; font-weight: 700; color: var(--muted);
+}
+.adm-funnel-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.adm-funnel-legend i {
+  width: 16px; height: 5px; border-radius: 99px; display: block; flex-shrink: 0;
+  box-shadow: 0 0 8px currentColor;
+}
+.adm-funnel-legend em {
+  margin-left: auto; font-style: normal; font-size: 10px; font-weight: 700;
+  letter-spacing: .04em; color: var(--faint);
+}
+
+.adm-funnel {
+  display: flex; flex-direction: column; gap: 5px;
+  min-width: 200px; max-width: 300px;
+}
+.adm-funnel-rail {
+  position: relative; display: flex; align-items: center;
+  height: 17px; padding-right: 8px;
+  background: var(--surf2);
+  border: 1px solid var(--line);
+  border-radius: 99px; overflow: hidden;
+  transition: border-color .16s;
+}
+.adm-funnel-rail:hover { border-color: var(--line2); }
+.adm-funnel-bar {
+  position: absolute; left: 0; top: 0; bottom: 0;
+  min-width: 3px; border-radius: 99px; opacity: .82;
+  transition: width .45s cubic-bezier(.2,.8,.2,1);
+}
+.adm-funnel-tag {
+  position: relative; z-index: 1; margin-left: 9px;
+  font-size: 9px; font-weight: 800; letter-spacing: .07em;
+  color: var(--ink); text-shadow: 0 1px 3px rgba(6,4,13,.95);
+  font-variant-numeric: tabular-nums;
+}
+.adm-funnel-n {
+  position: relative; z-index: 1; margin-left: auto;
+  font-size: 10px; font-weight: 800; color: var(--ink);
+  text-shadow: 0 1px 3px rgba(6,4,13,.95);
+  font-variant-numeric: tabular-nums;
+}
+.adm-funnel-labels {
+  display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px;
+  font-size: 9.5px; font-weight: 700; color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.adm-funnel-none {
+  max-width: 300px; padding: 9px 11px; border-radius: 10px;
+  background: rgba(251,191,36,.07);
+  border: 1px dashed rgba(251,191,36,.32);
+  font-size: 10.5px; line-height: 1.55; color: #fcd34d; font-weight: 600;
+}
+.adm-funnel-none b { color: var(--ink); font-weight: 800; font-variant-numeric: tabular-nums; }
+
+.adm-finish-pill {
+  display: inline-flex; align-items: center;
+  padding: 3px 9px; border-radius: 99px; border: 1px solid transparent;
+  font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+.adm-finish-table td { vertical-align: top; }
+.adm-finish-table tbody tr { cursor: default; }
+.adm-finish-wrap { padding-bottom: 4px; }
+.adm-audience-stats,
+.adm-retention-stats { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+
+@media (max-width: 768px) {
+  .adm-funnel, .adm-funnel-none { max-width: none; min-width: 0; }
+  .adm-funnel-legend { gap: 6px 12px; padding: 8px 11px; }
+  .adm-funnel-legend em { margin-left: 0; width: 100%; }
+
+  .adm-finish-table { min-width: 0 !important; width: 100%; }
+  .adm-finish-table thead { display: none; }
+  .adm-finish-table tbody { display: flex; flex-direction: column; gap: 10px; }
+  .adm-finish-table tbody tr {
+    display: flex; flex-direction: column; gap: 9px;
+    padding: 14px 16px; background: var(--surf);
+    border: 1px solid var(--line); border-radius: 14px;
+  }
+  .adm-finish-table tbody tr:hover { background: var(--surf); border-color: var(--line2); }
+  .adm-finish-table tbody td {
+    display: flex; flex-direction: column; gap: 3px;
+    padding: 0; max-width: none; text-align: left !important; white-space: normal;
+  }
+  .adm-finish-table tbody td::before {
+    content: attr(data-label);
+    font-size: 9.5px; font-weight: 800; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--faint);
+  }
+  .adm-finish-table tbody td:first-child { padding-bottom: 5px; border-bottom: 1px dashed var(--line); }
+  .adm-finish-table tbody td:first-child::before { display: none; }
+  .adm-finish-table tbody td:first-child strong { font-size: 15px; font-weight: 750; line-height: 1.25; }
+  .adm-finish-table tbody td:nth-child(2) { margin-top: -4px; font-size: 12.5px; }
+  .adm-finish-table tbody td:nth-child(2)::before { display: none; }
+  .adm-finish-table tbody td .adm-finish-pill { align-self: flex-start; }
+}

@@ -23,7 +23,7 @@ import { DateRangePicker } from "@/components/ui/date-range-picker";
 /* ══════════════ types ══════════════ */
 
 type Role = "user" | "moderator" | "admin";
-type Tab = "overview" | "creators" | "tracks" | "reports" | "insights" | "system" | "pulse" | "challenges";
+type Tab = "overview" | "creators" | "tracks" | "profileviews" | "reports" | "insights" | "system" | "pulse" | "challenges";
 
 interface Stats { tracks: number; live: number; hidden: number; deleted: number; plays: number; likes: number; comments: number }
 interface Creator {
@@ -45,9 +45,11 @@ interface Overview {
   totals: {
     creators: number; admins: number; official: number; suspended: number; unverified: number;
     tracks: number; live: number; hidden: number; deleted: number;
-    plays: number; likes: number; comments: number;
-    creatorsToday: number; tracksToday: number;
-    totalVisitors: number;
+plays: number; likes: number; comments: number;
+trackPageViews: number;
+profileViews: number;
+creatorsToday: number; tracksToday: number;
+totalVisitors: number;
   };
   series: { day: string; signups: number; uploads: number }[];
   sources: { key: string; label: string; count: number }[];
@@ -107,11 +109,14 @@ function FinishRateDashboard({ days }: { days?: number }) {
   const [error, setError] = useState<string | null>(null);
   const [windowDays, setWindowDays] = useState(days ?? 30);
 
+  // Follow the Decision Center preset; useState alone never re-reads its initial value.
+  useEffect(() => { if (days != null) setWindowDays(days); }, [days]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/admin/finish-rates?days=${windowDays}&limit=20`, { cache: "no-store" });
+      const res = await fetch(`/api/admin/finish-rates?days=${windowDays}&limit=100`, { cache: "no-store" });
       const d = await res.json();
       if (d?.ok) setRows(d.rows ?? []);
       else setError(d?.error ?? "Could not load finish rates.");
@@ -124,9 +129,14 @@ function FinishRateDashboard({ days }: { days?: number }) {
   useEffect(() => { void load(); }, [load]);
 
   if (loading && rows.length === 0) return <SkelRows n={8} />;
+
   if (error) return (
-    <Empty icon={<AlertTriangle size={24} />} title="Finish-rate unavailable" body={error}
-      actions={<button className="adm-btn primary" onClick={load}><RefreshCw size={14} /> Retry</button>} />
+    <Empty
+      icon={<AlertTriangle size={24} />}
+      title="Finish-rate unavailable"
+      body={error}
+      actions={<button className="adm-btn primary" onClick={load}><RefreshCw size={14} /> Retry</button>}
+    />
   );
 
   if (rows.length === 0) {
@@ -136,108 +146,146 @@ function FinishRateDashboard({ days }: { days?: number }) {
           <h2 className="adm-panel-title"><Activity size={16} /> Finish-rate funnel</h2>
           <span className="adm-panel-note">last {windowDays} days</span>
         </div>
-        <Empty icon={<BarChart2 size={24} />} title="No finish data yet"
-          body="Finish-rate events start appearing as listeners play tracks through to completion. Check back after a few days of traffic." />
+        <Empty
+          icon={<BarChart2 size={24} />}
+          title="No finish data yet"
+          body="Finish-rate events appear as listeners play tracks past 25%. Play a track through and refresh."
+        />
       </section>
     );
   }
 
-  // Platform-wide averages
   const totalPlays = rows.reduce((a, r) => a + Number(r.total_plays ?? 0), 0);
+  const totalViews = rows.reduce((a, r) => a + Number(r.page_views ?? 0), 0);
   const totalFinish = rows.reduce((a, r) => a + Number(r.reached_100 ?? 0), 0);
-  const platformFinishPct = totalPlays > 0 ? (100 * totalFinish / totalPlays).toFixed(1) : "0.0";
+  // Milestones are windowed, so the honest denominator is windowed page views.
+  const platformFinishPct = totalViews > 0 ? (100 * totalFinish / totalViews).toFixed(1) : "0.0";
+  const strongTracks = rows.filter((r) => Number(r.finish_rate_pct ?? 0) >= 50).length;
 
   return (
-    <>
-      <section className="adm-panel">
-        <div className="adm-panel-head">
-          <h2 className="adm-panel-title"><Activity size={16} /> Finish-rate funnel</h2>
-          <div className="adm-head-right" style={{ gap: 8 }}>
-            <div className="adm-range" role="group" aria-label="Window">
-              {[7, 30, 90].map((d) => (
-                <button key={d} className={`adm-range-btn${windowDays === d ? " on" : ""}`} onClick={() => setWindowDays(d)}>{d}d</button>
-              ))}
-            </div>
-            <button className="adm-btn" onClick={load}><RefreshCw size={14} /> Refresh</button>
+    <section className="adm-panel">
+      <div className="adm-panel-head">
+        <h2 className="adm-panel-title"><Activity size={16} /> Finish-rate funnel</h2>
+        <div className="adm-head-right" style={{ gap: 8 }}>
+          <div className="adm-range" role="group" aria-label="Window">
+            {[7, 30, 90].map((d) => (
+              <button
+                key={d}
+                className={`adm-range-btn${windowDays === d ? " on" : ""}`}
+                onClick={() => setWindowDays(d)}
+              >
+                {d}d
+              </button>
+            ))}
           </div>
+          <button className="adm-btn" onClick={load}><RefreshCw size={14} /> Refresh</button>
         </div>
+      </div>
 
-        <div className="adm-stats" style={{ gridTemplateColumns: "repeat(4, 1fr)", marginBottom: 18 }}>
-          <div className="adm-mini-stat" style={{ borderColor: "var(--cyan)", background: "rgba(34,211,238,0.08)" }}>
-            <b style={{ color: "var(--cyan)" }}>{nf(totalPlays)}</b><em>Total plays</em>
-          </div>
-          <div className="adm-mini-stat" style={{ borderColor: "var(--lime)", background: "rgba(163,230,53,0.08)" }}>
-            <b style={{ color: "var(--lime)" }}>{platformFinishPct}%</b><em>Platform finish rate</em>
-          </div>
-          <div className="adm-mini-stat">
-            <b>{nf(rows.length)}</b><em>Tracks with plays</em>
-          </div>
-          <div className="adm-mini-stat">
-            <b>{nf(rows.filter((r) => Number(r.finish_rate_pct ?? 0) >= 50).length)}</b><em>Tracks ≥50% finish</em>
-          </div>
+      <div className="adm-stats" style={{ gridTemplateColumns: "repeat(4, 1fr)", marginBottom: 16 }}>
+        <div className="adm-mini-stat" style={{ borderColor: "var(--cyan)", background: "rgba(34,211,238,0.08)" }}>
+          <b style={{ color: "var(--cyan)" }}>{nf(totalPlays)}</b><em>Plays · lifetime</em>
         </div>
+        <div className="adm-mini-stat" style={{ borderColor: "var(--lime)", background: "rgba(163,230,53,0.08)" }}>
+          <b style={{ color: "var(--lime)" }}>{platformFinishPct}%</b><em>Finished / page view</em>
+        </div>
+        <div className="adm-mini-stat">
+          <b>{nf(totalViews)}</b><em>Page views · {windowDays}d</em>
+        </div>
+        <div className="adm-mini-stat">
+          <b>{nf(strongTracks)}</b><em>Tracks ≥50% finish</em>
+        </div>
+      </div>
 
-        <div className="adm-table-wrap" style={{ border: "none", background: "transparent" }}>
-          <table className="adm-table adm-finish-table">
-            <thead>
-              <tr>
-                <th>Track</th>
-                <th>Artist</th>
-                <th style={{ textAlign: "right" }}>Plays</th>
-                <th>Funnel</th>
-                <th style={{ textAlign: "right" }}>Finish</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => {
-                const r25 = Number(r.reached_25 ?? 0);
-                const r50 = Number(r.reached_50 ?? 0);
-                const r75 = Number(r.reached_75 ?? 0);
-                const r100 = Number(r.reached_100 ?? 0);
-                const plays = Number(r.total_plays ?? 0);
-                const finishPct = Number(r.finish_rate_pct ?? 0);
-                const max = Math.max(r25, r50, r75, r100, 1);
-                const tone = finishPct >= 60 ? "var(--lime)" : finishPct >= 30 ? "var(--amber)" : "var(--red)";
-                return (
-                  <tr key={r.track_id}>
-                    <td data-label="Track"><strong>{r.title}</strong></td>
-                    <td data-label="Artist" style={{ color: "var(--muted)" }}>
-                      <Link href={`/profile/${r.artist_handle}`} style={{ color: "inherit", textDecoration: "none" }}>
-                        {r.artist_name}
-                      </Link>
-                    </td>
-                    <td data-label="Plays" className="adm-td-num">{nf(plays)}</td>
-                    <td data-label="Funnel">
+      <div className="adm-funnel-legend">
+        <span><i style={{ background: "var(--cyan)" }} /> reached 25%</span>
+        <span><i style={{ background: "var(--violet)" }} /> reached 50%</span>
+        <span><i style={{ background: "var(--magenta)" }} /> reached 75%</span>
+        <span><i style={{ background: "var(--lime)" }} /> finished 100%</span>
+        <em>Finish = finished ÷ page views in window</em>
+      </div>
+
+      <div className="adm-table-wrap adm-finish-wrap" style={{ border: "none", background: "transparent" }}>
+        <table className="adm-table adm-finish-table">
+          <thead>
+            <tr>
+              <th>Track</th>
+              <th>Artist</th>
+              <th style={{ textAlign: "right" }}>Plays / Views</th>
+              <th>Funnel</th>
+              <th style={{ textAlign: "right" }}>Finish</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const r25 = Number(r.reached_25 ?? 0);
+              const r50 = Number(r.reached_50 ?? 0);
+              const r75 = Number(r.reached_75 ?? 0);
+              const r100 = Number(r.reached_100 ?? 0);
+              const plays = Number(r.total_plays ?? 0);
+              const views = Number(r.page_views ?? 0);
+              const finishPct = Number(r.finish_rate_pct ?? 0);
+              const tone = finishPct >= 60 ? "var(--lime)" : finishPct >= 30 ? "var(--amber)" : "var(--red)";
+              const noMilestones = r25 + r50 + r75 + r100 === 0;
+              const max = Math.max(r25, r50, r75, r100, 1);
+              const steps = [
+                { pct: 25, n: r25, hue: "var(--cyan)" },
+                { pct: 50, n: r50, hue: "var(--violet)" },
+                { pct: 75, n: r75, hue: "var(--magenta)" },
+                { pct: 100, n: r100, hue: tone }
+              ];
+              return (
+                <tr key={r.track_id}>
+                  <td data-label="Track"><strong>{r.title}</strong></td>
+                  <td data-label="Artist" style={{ color: "var(--muted)" }}>
+                    <Link href={`/profile/${r.artist_handle}`} style={{ color: "inherit", textDecoration: "none" }}>
+                      {r.artist_name}
+                    </Link>
+                  </td>
+                  <td data-label="Plays / Views" className="adm-td-num">{nf(plays)} / {nf(views)}</td>
+                  <td data-label="Funnel">
+                    {noMilestones ? (
+                      <div className="adm-funnel-none">
+                        No milestones yet — <b>{nf(views)}</b> view{views === 1 ? "" : "s"}, <b>{nf(plays)}</b> play{plays === 1 ? "" : "s"}.
+                        Bars fill once a listener passes 25% of the track.
+                      </div>
+                    ) : (
                       <div className="adm-funnel">
-                        <div className="adm-funnel-bar" style={{ width: `${(r25 / max) * 100}%`, background: "var(--cyan)" }} title={`${r25} reached 25%`} />
-                        <div className="adm-funnel-bar" style={{ width: `${(r50 / max) * 100}%`, background: "var(--violet)" }} title={`${r50} reached 50%`} />
-                        <div className="adm-funnel-bar" style={{ width: `${(r75 / max) * 100}%`, background: "var(--magenta)" }} title={`${r75} reached 75%`} />
-                        <div className="adm-funnel-bar" style={{ width: `${(r100 / max) * 100}%`, background: tone }} title={`${r100} finished`} />
+                        {steps.map((s) => (
+                          <div
+                            className="adm-funnel-rail"
+                            key={s.pct}
+                            title={`${s.n} listener${s.n === 1 ? "" : "s"} reached ${s.pct}%`}
+                          >
+                            <div className="adm-funnel-bar" style={{ width: `${(s.n / max) * 100}%`, background: s.hue }} />
+                            <span className="adm-funnel-tag">{s.pct}%</span>
+                            <b className="adm-funnel-n">{nf(s.n)}</b>
+                          </div>
+                        ))}
                       </div>
-                      <div className="adm-funnel-labels">
-                        <span>25% · {nf(r25)}</span>
-                        <span>50% · {nf(r50)}</span>
-                        <span>75% · {nf(r75)}</span>
-                        <span>100% · {nf(r100)}</span>
-                      </div>
-                    </td>
-                    <td data-label="Finish" className="adm-td-num">
-                      <span className="adm-finish-pill" style={{ background: `color-mix(in srgb, ${tone} 18%, transparent)`, color: tone, borderColor: `color-mix(in srgb, ${tone} 40%, transparent)` }}>
-                        {finishPct.toFixed(1)}%
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </>
+                    )}
+                  </td>
+                  <td data-label="Finish" className="adm-td-num">
+                    <span
+                      className="adm-finish-pill"
+                      style={{
+                        background: `color-mix(in srgb, ${tone} 18%, transparent)`,
+                        color: tone,
+                        borderColor: `color-mix(in srgb, ${tone} 40%, transparent)`
+                      }}
+                    >
+                      {finishPct.toFixed(1)}%
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
-
-/* ══════════════ atoms ══════════════ */
 
 function CountUp({ value }: { value: number }) {
   const [n, setN] = useState(0);
@@ -339,7 +387,7 @@ function SkelRows({ n = 6 }: { n?: number }) {
 function GrowthChart({ series }: { series: { day: string; signups: number; uploads: number }[] }) {
   const [hover, setHover] = useState<number | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
-  const W = 720, H = 236, PL = 40, PR = 14, PT = 16, PB = 30;
+  const W = 720, H = 264, PL = 40, PR = 14, PT = 16, PB = 58;
   const iw = W - PL - PR, ih = H - PT - PB;
   const max = Math.max(2, ...series.map((s) => Math.max(s.signups, s.uploads)));
   const ticks = 4;
@@ -393,9 +441,18 @@ function GrowthChart({ series }: { series: { day: string; signups: number; uploa
         <polyline points={line("signups")} fill="none" stroke="#22d3ee" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
         <polyline points={line("uploads")} fill="none" stroke="url(#gStroke)" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
 
-        {series.map((s, i) => (i % 5 === 0 || i === series.length - 1) ? (
-          <text key={s.day} x={x(i)} y={H - 9} textAnchor="middle" fontSize="9.5" fill="#7a6f9c" fontWeight="700">{dayLabel(s.day)}</text>
-        ) : null)}
+{series.map((s, i) => (
+<text
+key={s.day}
+x={x(i)}
+y={H - PB + 26}
+textAnchor="end"
+fontSize="8.5"
+fill="#7a6f9c"
+fontWeight="700"
+transform={`rotate(-45 ${x(i)} ${H - PB + 26})`}
+>{dayLabel(s.day)}</text>
+))}
 
         {hover != null && (
           <g>
@@ -995,12 +1052,120 @@ Skips anyone who received a digest in the last 6 days.
 </section>
 );
 }
+
+/* ══════════════ profile views tab ══════════════ */
+function ProfileViewsTab() {
+  const [rows, setRows] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const d = await jget("/api/admin/profile-views");
+      if (d.ok) setRows(d.rows ?? []);
+      else setError(d.error ?? "Could not load profile views.");
+    } catch {
+      setError("Network error.");
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const totalViews = rows.reduce((a, r) => a + Number(r.view_count ?? 0), 0);
+  const totalUnique = rows.reduce((a, r) => a + Number(r.unique_visitors ?? 0), 0);
+
+  return (
+    <>
+      <div className="adm-head">
+        <div>
+          <h1 className="adm-h1">Profile <span>views</span></h1>
+          <p className="adm-sub">How many times each creator's profile was visited. Staff and bot traffic excluded.</p>
+        </div>
+        <div className="adm-head-right">
+          <button className="adm-btn" onClick={() => void load()} disabled={loading}>
+            <RefreshCw size={14} className={loading ? "adm-spin" : ""} /> Refresh
+          </button>
+        </div>
+      </div>
+
+      <div className="adm-stats" style={{ marginBottom: 18 }}>
+        <div className="adm-mini-stat" style={{ borderColor: "var(--cyan)", background: "rgba(34,211,238,0.08)" }}>
+          <b style={{ color: "var(--cyan)" }}>{nf(totalViews)}</b><em>Total profile views</em>
+        </div>
+        <div className="adm-mini-stat" style={{ borderColor: "var(--violet)", background: "rgba(139,92,246,0.08)" }}>
+          <b style={{ color: "var(--violet)" }}>{nf(totalUnique)}</b><em>Unique visitors</em>
+        </div>
+        <div className="adm-mini-stat">
+          <b>{nf(rows.length)}</b><em>Profiles tracked</em>
+        </div>
+      </div>
+
+      {loading && rows.length === 0 ? (
+        <SkelRows n={6} />
+      ) : error ? (
+        <Empty icon={<AlertTriangle size={24} />} title="Profile views unavailable" body={error}
+          actions={<button className="adm-btn primary" onClick={load}><RefreshCw size={14} /> Retry</button>} />
+      ) : rows.length === 0 ? (
+        <Empty icon={<Eye size={24} />} title="No profile views yet"
+          body="Profile views will appear here once visitors start browsing creator profiles." />
+      ) : (
+        <div className="adm-table-wrap">
+          <table className="adm-table">
+            <thead>
+              <tr>
+                <th>Creator</th>
+                <th style={{ textAlign: "right" }}>Views</th>
+                <th style={{ textAlign: "right" }}>Unique visitors</th>
+                <th style={{ textAlign: "right" }}>Last viewed</th>
+                <th style={{ textAlign: "right" }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.profile_id}>
+                  <td>
+                    <div className="adm-person">
+                      <img src={avatarUrl(r.display_name, r.avatar_palette)} alt="" />
+                      <div className="adm-person-txt">
+                        <strong><span>{r.display_name}</span></strong>
+                        <em>@{r.handle}</em>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="adm-td-num">{nf(r.view_count)}</td>
+                  <td className="adm-td-num">{nf(r.unique_visitors)}</td>
+                  <td style={{ color: "var(--muted)", fontSize: 12, whiteSpace: "nowrap" }}>
+                    {r.last_view ? timeAgo(Date.parse(r.last_view)) : "Never"}
+                  </td>
+                  <td>
+                    <div className="adm-row-actions">
+                      <Link className="adm-mini" href={`/profile/${r.handle}`} target="_blank"
+                        aria-label={`Open ${r.display_name}'s profile`}>
+                        <ExternalLink size={12} />
+                      </Link>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
+
 /* ══════════════ main page ══════════════ */
 
 const TABS: { id: Tab; label: string; short?: string; icon: React.ReactNode }[] = [
 { id: "overview", label: "Overview", icon: <LayoutDashboard size={17} /> },
 { id: "creators", label: "Creators", icon: <Users size={17} /> },
 { id: "tracks", label: "Tracks", icon: <Music2 size={17} /> },
+{ id: "profileviews", label: "Profile Views", icon: <Eye size={17} /> },
 { id: "reports", label: "Reports", icon: <Flag size={17} /> },
 { id: "insights", label: "Insights", icon: <TrendingUp size={17} /> },
 { id: "system", label: "System", icon: <Settings size={17} /> },
@@ -1020,7 +1185,7 @@ function Overlay({ children }: { children: React.ReactNode }) {
 /* ══════════════ insights tab ══════════════ */
 
 function InsightsTab() {
-  const [dashboard, setDashboard] = useState<"growth" | "content" | "acquisition" | "creators" | "retention">("growth");
+  const [dashboard, setDashboard] = useState<"growth" | "content" | "finish" | "acquisition" | "creators" | "retention">("growth");
   const [preset, setPreset] = useState("last90");
   const [compare, setCompare] = useState<"none" | "previous" | "yoy">("previous");
   const [customRange, setCustomRange] = useState<{ from: string; to: string } | null>(null);
@@ -1169,7 +1334,7 @@ foot={compare === "none" ? "track + profile pages" : data?.summary?.total_views?
 ) : (
 <div className="adm-table-wrap" style={{ border: "none", background: "transparent" }}>
 <table className="adm-table adm-track-growth-table">
-<thead><tr><th>Track</th><th>Artist</th><th style={{ textAlign: "right" }}>Current Views</th><th style={{ textAlign: "right" }}>Previous</th><th style={{ textAlign: "right" }}>Growth</th></tr></thead>
+<thead><tr><th>Track</th><th>Artist</th><th style={{ textAlign: "right" }}>Plays</th><th style={{ textAlign: "right" }}>Current Views</th><th style={{ textAlign: "right" }}>Previous</th><th style={{ textAlign: "right" }}>Growth</th></tr></thead>
 <tbody>
 {data.topGrowing.map((t: any) => {
                         const isNew = t.growth_pct === null || t.growth_pct === undefined;
@@ -1178,8 +1343,9 @@ foot={compare === "none" ? "track + profile pages" : data?.summary?.total_views?
                         return (
                           <tr key={t.track_id}>
                             <td data-label="Track"><strong>{t.title}</strong></td>
-                            <td data-label="Artist" style={{ color: "var(--muted)" }}>{t.artist_name}</td>
-                            <td data-label="Views" className="adm-td-num">{fmt(t.current_views)} views</td>
+<td data-label="Artist" style={{ color: "var(--muted)" }}>{t.artist_name}</td>
+<td data-label="Plays" className="adm-td-num">{fmt(Number(t.plays ?? 0))}</td>
+<td data-label="Views" className="adm-td-num">{fmt(t.current_views)} views</td>
                             <td data-label="Previous" className="adm-td-num" style={{ color: "var(--faint)" }}>{isNew ? "—" : `${fmt(t.previous_views)} prev`}</td>
                             <td data-label="Growth" className="adm-td-num">
                               <span className={`adm-growth-pill adm-growth-${tone}`}>
@@ -1254,8 +1420,8 @@ foot={compare === "none" ? "track + profile pages" : data?.summary?.total_views?
                     <span></span>
                     <span>Country</span>
                     <span className="adm-country-bar-header"></span>
-                    <span>Views</span>
                     <span>Visitors</span>
+                    <span>Views</span>
                   </div>
                   {data?.countries?.slice(0, 10).map((c: any) => {
 const total = (data?.countries ?? []).reduce((a: number, x: any) => a + x.views, 0);
@@ -1266,8 +1432,8 @@ const total = (data?.countries ?? []).reduce((a: number, x: any) => a + x.views,
                         <span className="adm-country-flag" title={fullName}>{countryFlag(c.country)}</span>
                         <strong title={fullName}>{fullName}</strong>
                         <div className="adm-country-bar"><div style={{ width: `${sharePct}%` }} /></div>
-                        <span className="adm-country-pct" title="Views">{fmt(c.views)}</span>
                         <span className="adm-country-pct" title="Visitors">{fmt(c.unique_visitors)}</span>
+<span className="adm-country-pct" title="Views">{fmt(c.views)}</span>
                       </div>
                     );
                   })}
@@ -2471,14 +2637,20 @@ const loadSourceMix = useCallback(async () => {
     setCLoading(false);
   }, [cQ, cFilter, cSort, cMeta.page, cMeta.perPage]);
 
-  const loadTracks = useCallback(async (page = tMeta.page) => {
-    setTLoading(true); setTErr("");
-    const p = new URLSearchParams({ q: tQ, filter: tFilter, source: tSource, sort: tSort, page: String(page), perPage: String(tMeta.perPage) });
-    const d = await jget(`/api/admin/tracks?${p}`);
-    if (d.ok) { setTracks(d.items ?? []); setTMeta({ total: d.total ?? 0, page: d.page ?? 1, perPage: d.perPage ?? 25, hasMore: !!d.hasMore }); setSel(new Set()); }
-    else setTErr(d.error ?? "Could not load tracks.");
-    setTLoading(false);
-  }, [tQ, tFilter, tSource, tSort, tMeta.page, tMeta.perPage]);
+const loadTracks = useCallback(async (page = tMeta.page, silent = false) => {
+  if (!silent) { setTLoading(true); setTErr(""); }
+  const p = new URLSearchParams({ q: tQ, filter: tFilter, source: tSource, sort: tSort, page: String(page), perPage: String(tMeta.perPage) });
+  const d = await jget(`/api/admin/tracks?${p}`);
+  if (d.ok) {
+    setTracks(d.items ?? []);
+    setTMeta({ total: d.total ?? 0, page: d.page ?? 1, perPage: d.perPage ?? 25, hasMore: !!d.hasMore });
+    // Only clear the checkbox selection on a user-driven load, never on a background poll.
+    if (!silent) setSel(new Set());
+  } else if (!silent) {
+    setTErr(d.error ?? "Could not load tracks.");
+  }
+  if (!silent) setTLoading(false);
+}, [tQ, tFilter, tSource, tSort, tMeta.page, tMeta.perPage]);
 
   const loadReports = useCallback(async () => {
     setRLoading(true); setRErr("");
@@ -2498,7 +2670,13 @@ useEffect(() => {
 }, [gate, tab, loadOverview]);
   useEffect(() => { if (gate === "ok" && tab === "overview") void loadSourceMix(); }, [gate, tab, loadSourceMix]);
   useEffect(() => { if (gate === "ok" && tab === "creators") void loadCreators(1); }, [gate, tab, cQ, cFilter, cSort, cMeta.perPage]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (gate === "ok" && tab === "tracks") void loadTracks(1); }, [gate, tab, tQ, tFilter, tSource, tSort, tMeta.perPage]); // eslint-disable-line react-hooks/exhaustive-deps
+useEffect(() => {
+  if (gate !== "ok" || tab !== "tracks") return;
+  void loadTracks(1);
+  // Refresh plays/likes/comments in the background without flashing skeletons.
+  const id = setInterval(() => { void loadTracks(undefined, true); }, 10000);
+  return () => clearInterval(id);
+}, [gate, tab, tQ, tFilter, tSource, tSort, tMeta.perPage]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (gate === "ok" && tab === "reports") void loadReports(); }, [gate, tab, loadReports]);
 
   /* ── global search routes to the right tab ── */
@@ -2764,10 +2942,11 @@ useEffect(() => {
               <>
                 <div className="adm-stats">
 <StatTile icon={<Users size={14} />} label="Creators" value={ov.totals.creators} tone="var(--cyan)" delta={ov.totals.creatorsToday} foot={`${ov.totals.unverified} unverified`} />
+<StatTile icon={<Users size={14} />} label="Profile views" value={ov.totals.profileViews ?? 0} tone="var(--cyan)" foot="staff & bots excluded" />
 <StatTile icon={<Play size={14} />} label="Total plays" value={liveMix?.plays ?? 0} tone="var(--violet)" foot="real plays · live catalog" />
-<StatTile icon={<Eye size={14} />} label="Track page views" value={ov.totals.plays} tone="var(--amber)" foot="page opens, not plays" />
+<StatTile icon={<Eye size={14} />} label="Track page views" value={ov.totals.trackPageViews ?? 0} tone="var(--amber)" foot="page opens, not plays" />
                   <StatTile icon={<Music2 size={14} />} label="Live tracks" value={ov.totals.live} tone="var(--magenta)" delta={ov.totals.tracksToday} foot={`${ov.totals.tracks} total · ${ov.totals.hidden} hidden · ${ov.totals.deleted} deleted`} />
-                  <StatTile icon={<Users size={14} />} label="Total Visitors" value={ov.totals.totalVisitors} tone="var(--cyan)" foot="lifetime unique browsers" />
+                  <StatTile icon={<Users size={14} />} label="Total Visitors" value={ov.totals.totalVisitors} tone="var(--cyan)" foot="unique visitors" />
                   <StatTile icon={<Heart size={14} />} label="Loves" value={ov.totals.likes} tone="var(--red)" foot="creator appreciation" />
                   <StatTile icon={<MessageCircle size={14} />} label="Comments" value={ov.totals.comments} tone="var(--lime)" foot="conversation volume" />
                   <StatTile icon={<Flag size={14} />} label="Open reports" value={ov.reports.pending} tone="var(--amber)" foot={`${ov.reports.total} lifetime`} />
@@ -3129,8 +3308,10 @@ useEffect(() => {
           </>
         )}
 
-        {/* ═══ REPORTS ═══ */}
-        {tab === "reports" && <ReportsTab />}
+{/* ═══ PROFILE VIEWS ═══ */}
+{tab === "profileviews" && <ProfileViewsTab />}
+{/* ═══ REPORTS ═══ */}
+{tab === "reports" && <ReportsTab />}
 
         {/* ═══ INSIGHTS ═══ */}
         {tab === "insights" && <InsightsTab />}

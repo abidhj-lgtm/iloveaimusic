@@ -1,3 +1,5 @@
+// src/app/api/auth/google/route.ts
+
 import { NextRequest, NextResponse } from "next/server";
 import { GOOGLE_ENABLED, OAUTH_STATE_COOKIE } from "@/server/env";
 import { googleAuthUrl, newOAuthState } from "@/server/auth-service";

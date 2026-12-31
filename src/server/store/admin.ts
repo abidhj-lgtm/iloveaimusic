@@ -1,5 +1,3 @@
-// src/server/store/admin.ts
-
 import "server-only";
 import { SUPABASE_URL, SUPABASE_KEY } from "../env";
 import { reportError } from "../observability";
@@ -147,7 +145,7 @@ export interface Overview {
     creators: number; admins: number; official: number; suspended: number; unverified: number;
     tracks: number; live: number; hidden: number; deleted: number;
     plays: number; likes: number; comments: number;
-    trackPageViews: number; // NEW
+    trackPageViews: number;
     playsToday: number; creatorsToday: number; tracksToday: number;
     totalVisitors: number;
   };
@@ -356,7 +354,6 @@ function buildTracks(s: Snap): AdminTrack[] {
       background: String(t?.background ?? ""),
       instrumental: !!t?.instrumental,
       duration: t?.duration == null ? null : num(t?.duration),
-      // Use tracks.plays directly — the get_track_play_counts RPC was counting track_views rows
       plays: num(t?.plays),
       likes: lm.get(String(t?.id ?? "")) ?? 0,
       comments: cm.get(String(t?.id ?? "")) ?? 0,
@@ -433,7 +430,8 @@ export async function listTracks(opts: {
   search?: string; filter?: TrackFilter; source?: SourceFilter; sort?: TrackSort;
   page?: number; perPage?: number; userId?: string;
 }): Promise<Page<AdminTrack>> {
-  const s = await loadSnap();
+  // Force fresh rows so per-track plays match the Overview tiles.
+  const s = await loadSnap(true);
   let rows = buildTracks(s);
 
   if (opts.userId) {

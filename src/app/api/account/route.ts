@@ -1,3 +1,5 @@
+// src/app/api/account/route.ts
+
 import { NextRequest, NextResponse } from "next/server";
 import { exportAccount, deleteAccount } from "@/server/account-service";
 import { resolveSession } from "@/server/session";

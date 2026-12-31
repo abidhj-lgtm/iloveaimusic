@@ -1,3 +1,5 @@
+// src/app/api/auth/verify/route.ts
+
 import { NextRequest } from "next/server";
 import { verifyEmail } from "@/server/auth-service";
 import { tokenSchema, firstIssue } from "@/server/validation";
