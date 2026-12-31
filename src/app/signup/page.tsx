@@ -51,6 +51,7 @@ function SignupContent() {
   const [error, setError] = useState("");
   const [shake, setShake] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReady, setTurnstileReady] = useState(false);
   
   const turnstileRef = useRef<HTMLDivElement>(null);
   const turnstileWidgetId = useRef<string | null>(null);
@@ -61,10 +62,12 @@ function SignupContent() {
     setTimeout(() => setShake(false), 500);
   };
 
-  // Initialize Turnstile widget explicitly
+  // Initialize Turnstile widget only AFTER the Cloudflare script has loaded.
+  // The Script's onLoad sets turnstileReady=true, which triggers this effect.
   useEffect(() => {
+    if (!turnstileReady) return;
     if (!turnstileRef.current || typeof window === "undefined" || !window.turnstile) return;
-    if (turnstileWidgetId.current) return; // Already initialized
+    if (turnstileWidgetId.current) return;
 
     const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
     if (!siteKey) {
@@ -74,15 +77,9 @@ function SignupContent() {
 
     turnstileWidgetId.current = window.turnstile.render(turnstileRef.current, {
       sitekey: siteKey,
-      callback: (token: string) => {
-        setTurnstileToken(token);
-      },
-      "expired-callback": () => {
-        setTurnstileToken("");
-      },
-      "error-callback": () => {
-        setTurnstileToken("");
-      }
+      callback: (token: string) => setTurnstileToken(token),
+      "expired-callback": () => setTurnstileToken(""),
+      "error-callback": () => setTurnstileToken("")
     });
 
     return () => {
@@ -91,7 +88,7 @@ function SignupContent() {
         turnstileWidgetId.current = null;
       }
     };
-  }, []);
+  }, [turnstileReady]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,6 +142,7 @@ function SignupContent() {
       <Script 
         src="https://challenges.cloudflare.com/turnstile/v0/api.js" 
         strategy="afterInteractive" 
+        onLoad={() => setTurnstileReady(true)}
       />
 
       <form className={`auth-card${shake ? " shake" : ""}`} onSubmit={submit}>
