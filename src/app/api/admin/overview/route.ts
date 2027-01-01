@@ -7,6 +7,8 @@ import { fail, ok, readSessionToken, serverError } from "@/server/http";
 import { adminIdentity, platformOverview, recentActivity } from "@/server/store/admin";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
 
 const rest = () => `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1`;
 function headers() {

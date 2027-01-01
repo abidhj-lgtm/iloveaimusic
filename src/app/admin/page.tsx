@@ -19,7 +19,8 @@ import { avatarUrl, coverUrl } from "@/lib/covers";
 import { formatCount, timeAgo } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/ui";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
-import { trackSlug } from "@/lib/slugs";
+import { trackPath } from "@/lib/slugs";
+import { useLivePolling } from "./use-live-polling";
 
 /* ══════════════ types ══════════════ */
 
@@ -127,7 +128,7 @@ function FinishRateDashboard({ days }: { days?: number }) {
     setLoading(false);
   }, [windowDays]);
 
-  useEffect(() => { void load(); }, [load]);
+  const { live, setLive, lastUpdated } = useLivePolling(load, 15000);
 
   if (loading && rows.length === 0) return <SkelRows n={8} />;
 
@@ -1086,9 +1087,27 @@ function ProfileViewsTab() {
           <p className="adm-sub">How many times each creator's profile was visited. Staff and bot traffic excluded.</p>
         </div>
         <div className="adm-head-right">
+          <button
+            className={`adm-btn${live ? " primary" : ""}`}
+            onClick={() => setLive(!live)}
+            aria-pressed={live}
+            title={live ? "Live — refreshing every 15s" : "Live polling paused"}
+          >
+            <span style={{
+              width: 8, height: 8, borderRadius: "50%", display: "inline-block",
+              background: live ? "var(--lime)" : "var(--muted)",
+              boxShadow: live ? "0 0 8px var(--lime)" : "none"
+            }} />
+            {live ? "Live" : "Paused"}
+          </button>
           <button className="adm-btn" onClick={() => void load()} disabled={loading}>
             <RefreshCw size={14} className={loading ? "adm-spin" : ""} /> Refresh
           </button>
+          {lastUpdated && (
+            <span style={{ fontSize: 11, color: "var(--muted)", whiteSpace: "nowrap" }}>
+              updated {timeAgo(lastUpdated)}
+            </span>
+          )}
         </div>
       </div>
 
@@ -1224,7 +1243,7 @@ function InsightsTab() {
     setLoading(false);
   }, [preset, compare, customRange]);
 
-  useEffect(() => { void load(); }, [load]);
+  useLivePolling(load, 15000);
 
   const fmt = (n: number) => n.toLocaleString();
 

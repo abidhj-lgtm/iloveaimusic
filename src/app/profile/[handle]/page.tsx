@@ -1,3 +1,5 @@
+// src/app/profile/%5Bhandle%5D/page.tsx
+
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, Music2, User as UserIcon, ListMusic } from "lucide-react";
@@ -11,8 +13,8 @@ import { PlayButton } from "@/components/play-button";
 import { EmptyState } from "@/components/track-card";
 import { artistCatalog } from "@/server/content-service";
 import { playlistsByUser } from "@/server/store/features";
-import { recordProfileView } from "@/server/analytics";
-import { headers as nextHeaders } from "next/headers";
+import { headers as nextHeaders, cookies } from "next/headers";
+import { after } from "next/server";
 import type { Track, User } from "@/lib/types";
 
 
@@ -37,7 +39,7 @@ async function load(handle: string) {
     createdAt: Date.parse(r.created_at)
   }));
   const playlists = await playlistsByUser(artist.id, 6).catch(() => []);
-  return { artist, tracks, playlists };
+  return { artist, tracks, playlists, profile };
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ handle: string }> }): Promise<Metadata> {
@@ -70,13 +72,36 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
     );
   }
 
-  // ── Profile view analytics (fire-and-forget) ──
-  const headersList = await nextHeaders();
-  void recordProfileView(data.artist.id, new Request("http://internal", {
-    headers: Object.fromEntries(headersList.entries())
-  }), null);
+  const { artist, tracks, playlists, profile } = data;
 
-  const { artist, tracks, playlists } = data;
+  // ── Profile view analytics ──
+  const headersList = await nextHeaders();
+  const cookieStore = await cookies();
+  const userAgent = headersList.get("user-agent") ?? "";
+  const ip = headersList.get("x-forwarded-for")?.split(",")[0]?.trim() 
+    ?? headersList.get("x-real-ip") 
+    ?? headersList.get("cf-connecting-ip") 
+    ?? "unknown";
+  const referer = headersList.get("referer") ?? null;
+
+  const { viewShouldBeRecorded } = await import("@/server/bot-filter");
+  if (viewShouldBeRecorded(userAgent)) {
+    const { resolveSession } = await import("@/server/session");
+    const viewer = await resolveSession(cookieStore.get("session")?.value ?? null);
+    const { rpc } = await import("@/server/analytics");
+    
+    after(() =>
+      rpc("record_profile_view", {
+        p_profile_id: profile.id, // Use the row UUID, not legacy_id
+        p_viewer_id: viewer?.id ?? null,
+        p_ip: ip,
+        p_ua: userAgent,
+        p_referer: referer,
+        p_landing_path: `/profile/${handle}`,
+        p_country: headersList.get("x-vercel-ip-country") ?? headersList.get("cf-ipcountry") ?? "unknown"
+      }).catch((err) => console.error("[profile-view] insert failed:", err))
+    );
+  }
   const p = PALETTES[artist.avatarPalette % PALETTES.length];
   const genres = [...new Set(tracks.flatMap((t) => t.stylePrompt.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)))].slice(0, 8);
   const totalPlays = tracks.reduce((a, t) => a + t.plays, 0);

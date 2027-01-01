@@ -23,6 +23,8 @@ import { getRights } from "@/server/trust/service";
 import { getRepo } from "@/server/store";
 import { recordTrackView } from "@/server/analytics";
 import { headers as nextHeaders, cookies } from "next/headers";
+import { after } from "next/server";
+import { resolveSession } from "@/server/session";
 import type { Track, User } from "@/lib/types";
 import { SimilarTracks } from "@/components/similar-tracks";
 import { TrackQueueSync } from "@/components/track-queue-sync";
@@ -156,20 +158,23 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
   
   // Check bot filter BEFORE recording
   const { viewShouldBeRecorded } = await import("@/server/bot-filter");
-  if (!viewShouldBeRecorded(userAgent)) {
-    // Bot detected — skip recording
-  } else {
-    // Record the view with extracted metadata
+  if (viewShouldBeRecorded(userAgent)) {
+    // record_track_view takes UUIDs. The session cookie holds a TOKEN, so it
+    // must be resolved to a profile id first — passing it raw caused a 400
+    // on every logged-in view. track.id is the real UUID; publicId may be legacy.
+    const viewer = await resolveSession(cookieStore.get("session")?.value ?? null);
     const { rpc } = await import("@/server/analytics");
-    void rpc("record_track_view", {
-      p_track_id: publicId,
-      p_viewer_id: cookieStore.get("session")?.value ?? null,
-      p_ip: ip,
-      p_ua: userAgent,
-      p_referer: referer,
-      p_landing_path: `/${handle}/${slug}`,
-      p_country: headersList.get("x-vercel-ip-country") ?? headersList.get("cf-ipcountry") ?? "unknown"
-    });
+    after(() =>
+      rpc("record_track_view", {
+        p_track_id: track.id,
+        p_viewer_id: viewer?.id ?? null,
+        p_ip: ip,
+        p_ua: userAgent,
+        p_referer: referer,
+        p_landing_path: `/${handle}/${slug}`,
+        p_country: headersList.get("x-vercel-ip-country") ?? headersList.get("cf-ipcountry") ?? "unknown"
+      }).catch((err) => console.error("[track-view] insert failed:", err))
+    );
   }
 
   const { track: t, artist, likeCount, parentTrack, remixes } = data;
