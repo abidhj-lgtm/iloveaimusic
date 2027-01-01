@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Play, Pause, Heart, ChevronLeft, ChevronRight } from "lucide-react";
-import { trackSlug } from "@/lib/slugs";
+import { trackPath } from "@/lib/slugs";
 import { usePlayer } from "@/lib/player";
 import { useStore } from "@/lib/store";
 import { toPlayerTrack } from "@/components/player/track-registry";
@@ -115,7 +115,7 @@ export function QuickPicks({ tracks }: { tracks: HomeTrack[] }) {
 
           return (
             <article key={track.id} className={`qp-item${isPlaying ? " on" : ""}`}>
-              <Link href={`/${track.artistHandle}/${trackSlug(track.title)}`} className="qp-thumb" aria-label={track.title}>
+              <Link href={trackPath(track)} className="qp-thumb" aria-label={track.title}>
                 <div
                   className="qp-thumb-inner"
                   style={{
@@ -149,7 +149,7 @@ export function QuickPicks({ tracks }: { tracks: HomeTrack[] }) {
               </Link>
 
               <div className="qp-body">
-                <Link href={`/${track.artistHandle}/${trackSlug(track.title)}`} className="qp-name" title={track.title}>
+                <Link href={trackPath(track)} className="qp-name" title={track.title}>
                   {track.title || "Untitled"}
                 </Link>
                 <div className="qp-meta">

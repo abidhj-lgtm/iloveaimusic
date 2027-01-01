@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Wand2, ArrowRight } from "lucide-react";
-import { trackSlug } from "@/lib/slugs";
+import { trackPath } from "@/lib/slugs";
 import { coverUrl } from "@/lib/covers";
 import { PlayButton } from "@/components/play-button";
 import { CopyButton } from "@/components/ui";
@@ -11,6 +11,7 @@ import s from "./home-sections.module.css";
 export interface RecipeItem {
   id: string;
   title: string;
+  slug?: string | null;
   artist: string;
   handle: string;
   coverSeed: string;
@@ -35,11 +36,11 @@ export default function RecipeRail({ items }: { items: RecipeItem[] }) {
         {items.map((t) => (
           <article key={t.id} className={s.recipeCard}>
             <div className={s.rTop}>
-              <Link href={`/${t.handle}/${trackSlug(t.title)}`} className={s.rThumb} aria-label={`Open ${t.title}`}>
+              <Link href={trackPath(t)} className={s.rThumb} aria-label={`Open ${t.title}`}>
                 <img src={coverUrl(t.coverSeed, t.coverPalette)} alt="" />
               </Link>
               <div className={s.rMeta}>
-                <Link href={`/${t.handle}/${trackSlug(t.title)}`} className={s.rTitle}>{t.title}</Link>
+                <Link href={trackPath(t)} className={s.rTitle}>{t.title}</Link>
                 <Link href={`/profile/${t.handle}`} className={s.rArtist}>{t.artist}</Link>
               </div>
               <PlayButton trackId={t.id} queue={ids} size="sm" title={t.title} />

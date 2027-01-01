@@ -1,6 +1,6 @@
-import { redirect, notFound } from "next/navigation";
+import { permanentRedirect, notFound } from "next/navigation";
 import { getRepo } from "@/server/store";
-import { trackSlug } from "@/lib/slugs";
+import { canonicalSlug } from "@/lib/slugs";
 
 export const dynamic = "force-dynamic";
 
@@ -19,9 +19,8 @@ export default async function OldTrackRedirect({ params }: { params: Promise<{ i
   if (!profile) return notFound();
 
   // Generate the current canonical URL
-  const slug = trackSlug(track.title);
-  const newUrl = `/${profile.handle}/${slug}`;
+  const newUrl = `/${profile.handle}/${canonicalSlug(track)}`;
 
-  // 308 Permanent Redirect (tells search engines to transfer all SEO value)
-  redirect(newUrl);
+  // 308 Permanent Redirect — transfers all SEO value to the canonical URL.
+  permanentRedirect(newUrl);
 }

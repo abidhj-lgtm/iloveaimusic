@@ -4,7 +4,7 @@ import "server-only";
 import { SUPABASE_URL, SUPABASE_KEY, DB_MODE } from "./env";
 
 export interface HomeTrack {
-  id: string; uuid: string; userId: string; title: string;
+  id: string; uuid: string; userId: string; title: string; slug?: string;
   source: "upload" | "youtube"; youtubeId?: string; live?: boolean;
   preset?: string; audioKey?: string; audioUrl?: string; thumbKey?: string;
   audioPath?: string; coverPath?: string;
@@ -33,7 +33,7 @@ const H = () => ({
 });
 
 const TRACK_COLS =
-  "id,legacy_id,user_id,title,source,youtube_id,is_live,preset,audio_path,cover_path," +
+  "id,legacy_id,user_id,title,slug,source,youtube_id,is_live,preset,audio_path,cover_path," +
   "cover_seed,cover_palette,duration,plays,like_count,comment_count,instrumental," +
   "style_prompt,created_at";
 
@@ -95,6 +95,7 @@ export async function getHomeData(): Promise<HomeData> {
         uuid: r.id,
         userId: owner?.legacy_id ?? owner?.id ?? r.user_id,
         title: r.title,
+        slug: r.slug ?? undefined,
         source: r.source === "youtube" ? "youtube" : "upload",
         youtubeId: r.youtube_id ?? undefined,
 

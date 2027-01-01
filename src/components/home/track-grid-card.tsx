@@ -4,7 +4,7 @@
 
 import Link from "next/link";
 import { Play, Pause } from "lucide-react";
-import { trackSlug } from "@/lib/slugs";
+import { trackPath } from "@/lib/slugs";
 import { usePlayer } from "@/lib/player";
 import { toPlayerTrack } from "@/components/player/track-registry";
 import { PLAY_EVENT, type PlayRequestDetail } from "@/components/player/player-dock";
@@ -43,7 +43,7 @@ export function TrackGridCard({
 
   return (
     <article className={`tg${isPlaying ? " on" : ""}`}>
-      <Link href={`/${track.artistHandle}/${trackSlug(track.title)}`} className="tg-cover-link" aria-label={track.title}>
+      <Link href={trackPath(track)} className="tg-cover-link" aria-label={track.title}>
         <div
           className="tg-cover"
           style={{
@@ -77,7 +77,7 @@ export function TrackGridCard({
       </Link>
 
       <div className="tg-meta">
-        <Link href={`/${track.artistHandle}/${trackSlug(track.title)}`} className="tg-name" title={track.title}>
+        <Link href={trackPath(track)} className="tg-name" title={track.title}>
           {track.title || "Untitled"}
         </Link>
         <Link href={`/profile/${track.artistHandle || "unknown"}`} className="tg-artist">

@@ -2,7 +2,6 @@
 
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, Wand2, BookOpen, Music2, Clock, Disc3, Headphones, Activity, GitBranch } from "lucide-react";
 import { absoluteDate, trackTags, isoDuration } from "@/lib/catalog";
 import { 
@@ -28,6 +27,8 @@ import type { Track, User } from "@/lib/types";
 import { SimilarTracks } from "@/components/similar-tracks";
 import { TrackQueueSync } from "@/components/track-queue-sync";
 import { AutoplayToggle } from "@/components/autoplay-toggle";
+import { notFound, redirect, permanentRedirect } from "next/navigation";
+import { canonicalSlug, resolveBySlug } from "@/lib/slugs";
 
 async function getFinishRate(trackId: string): Promise<{ finish_pct: number | null; plays: number; r100: number } | null> {
   try {
@@ -73,13 +74,9 @@ export async function generateMetadata({ params }: { params: Promise<{ handle: s
   if (!profile) return pageMetadata({ title: "Track", description: `Listen to AI-generated music on ${SITE.name}.`, path: `/track/not-found`, noindex: true });
   
   const tracks = await repo.tracksByUser(profile.id);
-  const track = tracks.find((t) => {
-    const safeTitle = t.title || "track";
-    const safeSlug = t.slug || safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    return safeSlug === slug;
-  });
-  if (!track) return pageMetadata({ title: "Track", description: `Listen to AI-generated music on ${SITE.name}.`, path: `/track/not-found`, noindex: true });
-
+  const hit = resolveBySlug(tracks, slug);
+  if (!hit) return pageMetadata({ title: "Track", description: `Listen to AI-generated music on ${SITE.name}.`, path: `/track/not-found`, noindex: true });
+  const track = hit.row;
   const data = await load(track.legacy_id ?? track.id);
   if (!data) return pageMetadata({ title: "Track", description: `Listen to AI-generated music on ${SITE.name}.`, path: `/track/not-found`, noindex: true });
   
@@ -90,7 +87,7 @@ export async function generateMetadata({ params }: { params: Promise<{ handle: s
     ...pageMetadata({
       title: `${t.title} — ${artist.name}`,
       description: trackDescription(t, artist),
-      path: `/${artist.handle}/${t.slug || t.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+      path: `/${artist.handle}/${canonicalSlug(track)}`,
       image: ogImageUrl({ title: t.title, subtitle: artist.name, kind: t.source === "youtube" ? "youtube" : "track", imageUrl: coverImage }),
       keywords: [...trackTags(t), artist.name, "AI music", `${artist.name} AI songs`],
       type: "music.song", publishedTime: t.createdAt, modifiedTime: t.updatedAt
@@ -133,17 +130,13 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
   if (!profile) return notFound();
   
   const tracks = await repo.tracksByUser(profile.id);
-  const track = tracks.find((t) => {
-    const tSlug = t.slug || t.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    return tSlug === slug;
-  });
+  const hit = resolveBySlug(tracks, slug);
+  if (!hit || hit.row.deleted_at) return notFound();
+  const track = hit.row;
 
-  if (!track || track.deleted_at) return notFound();
-
-  // SEO Superpower: If the track was renamed, redirect to the new correct slug
-  const currentSlug = track.slug || track.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  if (currentSlug !== slug) {
-    redirect(`/${profile.handle}/${currentSlug}`);
+  // Any non-canonical slug (renamed track, old truncated link) → 308.
+  if (!hit.exact) {
+    permanentRedirect(`/${profile.handle}/${hit.slug}`);
   }
 
   const publicId = track.legacy_id ?? track.id;
@@ -217,12 +210,11 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
     }
   } catch { /* keep empty */ }
 
-  const safeTitle = t.title || "track";
-  const canonicalSlug = t.slug || safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const canonicalTrackSlug = canonicalSlug(track);
 
   const crumbs = [
     { name: "Home", path: "/" }, { name: "Discover", path: "/discover" },
-    { name: artist.name, path: `/profile/${artist.handle}` }, { name: t.title, path: `/${artist.handle}/${canonicalSlug}` }
+    { name: artist.name, path: `/profile/${artist.handle}` }, { name: t.title, path: `/${artist.handle}/${canonicalTrackSlug}` }
   ];
 
   const isYouTube = t.source === "youtube" && !!t.youtubeId;
