@@ -1,3 +1,5 @@
+// src/server/store/types.ts
+
 import "server-only";
 
 export interface ProfileRow {

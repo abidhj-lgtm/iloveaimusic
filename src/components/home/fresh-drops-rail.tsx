@@ -1,7 +1,10 @@
+// src/components/home/fresh-drops-rail.tsx
+
 "use client";
 
 import Link from "next/link";
 import { Play, Pause } from "lucide-react";
+import { trackSlug } from "@/lib/slugs";
 import { toPlayerTrack } from "@/components/player/track-registry";
 import { PLAY_EVENT, type PlayRequestDetail } from "@/components/player/player-dock";
 import { usePlayer } from "@/lib/player";
@@ -38,7 +41,7 @@ export function FreshDropsRail({ tracks, title = "🆕 Fresh Drops" }: { tracks:
 
           return (
             <article key={track.id} className={`fd-card${isPlaying ? " on" : ""}`}>
-              <Link href={`/track/${track.id}`} className="fd-cover-link" aria-label={track.title}>
+              <Link href={`/${track.artistHandle}/${trackSlug(track.title)}`} className="fd-cover-link" aria-label={track.title}>
                 <div
                   className="fd-cover"
                   style={{ background: `linear-gradient(135deg, hsl(${palette * 36},70%,20%), hsl(${palette * 36 + 40},70%,40%))` }}
@@ -69,7 +72,7 @@ export function FreshDropsRail({ tracks, title = "🆕 Fresh Drops" }: { tracks:
               </button>
 
               <div className="fd-meta">
-                <Link href={`/track/${track.id}`} className="fd-name">{track.title || "Untitled"}</Link>
+                <Link href={`/${track.artistHandle}/${trackSlug(track.title)}`} className="fd-name">{track.title || "Untitled"}</Link>
                 <Link href={`/profile/${track.artistHandle || "unknown"}`} className="fd-artist">
                   {track.artistName || "Unknown artist"}
                 </Link>

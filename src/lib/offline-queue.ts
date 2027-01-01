@@ -1,3 +1,5 @@
+// src/lib/offline-queue.ts
+
 // Offline queue for background sync of likes, comments, saves
 const QUEUE_KEY = "ilistenai:offline-queue";
 

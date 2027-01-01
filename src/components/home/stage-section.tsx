@@ -1,3 +1,5 @@
+// src/components/home/stage-section.tsx
+
 import { CATALOG_TRACKS, trackTags } from "@/lib/catalog";
 import { getTrackBundle } from "@/server/content-service";
 import { getRepo } from "@/server/store";

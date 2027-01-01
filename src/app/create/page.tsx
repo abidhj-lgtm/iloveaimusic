@@ -1,3 +1,5 @@
+// src/app/create/page.tsx
+
 "use client";
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -29,6 +31,13 @@ interface FormState {
   title: string; source: Source; youtubeUrl: string; background: string;
   stylePrompt: string; lyrics: string; instrumental: boolean;
   coverPalette: number; coverSeed: string;
+  // Provenance fields
+  license: "all_rights_reserved" | "cc_by" | "cc_by_sa" | "cc_by_nc" | "cc0" | "commercial_ok";
+  aiTool: "unspecified" | "suno" | "udio" | "stable_audio" | "musicgen" | "riffusion" | "aiva" | "custom" | "browser_synth" | "none";
+  humanContribution: string;
+  explicit: boolean;
+  thirdPartySamples: boolean;
+  monetizable: boolean;
 }
 
 function CreateInner() {
@@ -40,7 +49,10 @@ function CreateInner() {
   const { currentUser, addTrack, updateTrack, state } = store;
   const editing: Track | undefined = editId ? state.tracks.find((t) => t.id === editId) : undefined;
 
-  const [form, setForm] = useState<FormState>({ title: "", source: "upload", youtubeUrl: "", background: "", stylePrompt: "", lyrics: "", instrumental: false, coverPalette: 0, coverSeed: uid() });
+  const [form, setForm] = useState<FormState>({ 
+    title: "", source: "upload", youtubeUrl: "", background: "", stylePrompt: "", lyrics: "", instrumental: false, coverPalette: 0, coverSeed: uid(),
+    license: "all_rights_reserved", aiTool: "unspecified", humanContribution: "", explicit: false, thirdPartySamples: false, monetizable: false
+  });
   const [attested, setAttested] = useState(false);
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [audioDur, setAudioDur] = useState(0);
@@ -88,7 +100,13 @@ function CreateInner() {
       youtubeUrl: editing.youtubeId ? ytWatch(editing.youtubeId) : "",
       background: editing.background, stylePrompt: editing.stylePrompt,
       lyrics: editing.lyrics, instrumental: editing.instrumental,
-      coverPalette: editing.coverPalette, coverSeed: editing.coverSeed
+      coverPalette: editing.coverPalette, coverSeed: editing.coverSeed,
+      license: (editing as any).license || "all_rights_reserved",
+      aiTool: (editing as any).aiTool || "unspecified",
+      humanContribution: (editing as any).humanContribution || "",
+      explicit: !!(editing as any).explicit,
+      thirdPartySamples: !!(editing as any).thirdPartySamples,
+      monetizable: !!(editing as any).monetizable
     });
     if (editing.audioKey) setKeptAudio({ key: editing.audioKey, duration: editing.duration, preset: editing.preset });
     if (editing.thumbKey) { setKeptThumb(editing.thumbKey); setThumbMode("upload"); }
@@ -248,7 +266,7 @@ function CreateInner() {
 
       const input: TrackInput = {
         title: form.title.trim(), source: form.source,
-        parentTrackId: remixId || undefined, // Link to the original track
+        parentTrackId: remixId || undefined,
         youtubeId: form.source === "youtube" ? ytId! : undefined,
         audioKey: form.source === "upload" ? audioKey : undefined,
         preset: form.source === "upload" ? preset : undefined,
@@ -257,8 +275,15 @@ function CreateInner() {
         background: form.background.trim(), stylePrompt: form.stylePrompt.trim(),
         lyrics: form.instrumental ? "" : form.lyrics.trim(),
         instrumental: form.instrumental,
-        duration: form.source === "upload" ? duration : undefined
-      };
+        duration: form.source === "upload" ? duration : undefined,
+        // Provenance declaration
+        license: form.license,
+        aiTool: form.aiTool,
+        humanContribution: form.humanContribution.trim(),
+        explicit: form.explicit,
+        thirdPartySamples: form.thirdPartySamples,
+        monetizable: form.monetizable
+      } as any; // 'as any' bypasses strict TrackInput typing if src/lib/types.ts hasn't been updated yet
 
       if (editId) {
         updateTrack(editId, input);
@@ -483,17 +508,72 @@ function CreateInner() {
           </section>
 
           <section className={`form-card${errors.rights ? " field-error" : ""}`}>
-            <div className="field-top"><label className="label">6 · Rights attestation <span className="req">*</span></label><ShieldCheck size={17} style={{ color: "var(--lime)" }} /></div>
+            <div className="field-top"><label className="label">6 · Rights & Provenance <span className="req">*</span></label><ShieldCheck size={17} style={{ color: "var(--lime)" }} /></div>
+            
             <label className={`trust-attest${attested ? " on" : ""}`}>
               <input type="checkbox" checked={attested} onChange={(e) => { setAttested(e.target.checked); if (e.target.checked) setErrors((x) => ({ ...x, rights: "" })); }} />
               <span className="trust-check">{attested && <Check size={14} />}</span>
               <span>I have the rights to upload this music, including any AI-generated parts, samples, vocals, lyrics and cover art.</span>
             </label>
             {errors.rights && <div className="error-text">{errors.rights}</div>}
-            <p className="hint">
-              After publishing you&apos;ll be asked to complete the provenance declaration — licence, AI tool used, human contribution,
-              explicit flag and any third-party samples. Read the <Link href="/legal/terms" className="more-btn">Terms</Link> and the{" "}
-              <Link href="/legal/dmca" className="more-btn">Copyright policy</Link>.
+
+            <div style={{ 
+              display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: "16px", marginTop: "20px", 
+              opacity: attested ? 1 : 0.4, pointerEvents: attested ? "auto" : "none", transition: "opacity 0.2s" 
+            }}>
+              <div className="field">
+                <label className="label">License</label>
+                <select className="select" value={form.license} onChange={(e) => set({ license: e.target.value as any })}>
+                  <option value="all_rights_reserved">All Rights Reserved</option>
+                  <option value="cc_by">Creative Commons (CC BY)</option>
+                  <option value="cc_by_sa">Creative Commons (CC BY-SA)</option>
+                  <option value="cc_by_nc">Creative Commons (CC BY-NC)</option>
+                  <option value="cc0">CC0 (Public Domain)</option>
+                  <option value="commercial_ok">Commercial Use Allowed</option>
+                </select>
+                <p className="hint">How others may use this track.</p>
+              </div>
+
+              <div className="field">
+                <label className="label">AI Tool Used</label>
+                <select className="select" value={form.aiTool} onChange={(e) => set({ aiTool: e.target.value as any })}>
+                  <option value="unspecified">Unspecified</option>
+                  <option value="suno">Suno</option>
+                  <option value="udio">Udio</option>
+                  <option value="stable_audio">Stable Audio</option>
+                  <option value="musicgen">MusicGen</option>
+                  <option value="riffusion">Riffusion</option>
+                  <option value="aiva">AIVA</option>
+                  <option value="custom">Custom / Other</option>
+                  <option value="browser_synth">Browser Synth (Built-in)</option>
+                  <option value="none">None (100% Human)</option>
+                </select>
+              </div>
+
+              <div className="field" style={{ gridColumn: "1 / -1" }}>
+                <label className="label">Human Contribution</label>
+                <textarea className="textarea" rows={2} maxLength={300} value={form.humanContribution} onChange={(e) => set({ humanContribution: e.target.value })} placeholder="e.g., Wrote original lyrics, curated prompts, mixed the final master..." />
+                <p className="hint">Briefly describe your creative input.</p>
+              </div>
+
+              <div className="field" style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: "12px" }}>
+                <label className="toggle">
+                  <input type="checkbox" checked={form.explicit} onChange={(e) => set({ explicit: e.target.checked })} />
+                  <span className="toggle-track"><span className="toggle-knob" /></span><span>Contains explicit content (lyrics or themes)</span>
+                </label>
+                <label className="toggle">
+                  <input type="checkbox" checked={form.thirdPartySamples} onChange={(e) => set({ thirdPartySamples: e.target.checked })} />
+                  <span className="toggle-track"><span className="toggle-knob" /></span><span>Contains third-party samples or stems</span>
+                </label>
+                <label className="toggle">
+                  <input type="checkbox" checked={form.monetizable} onChange={(e) => set({ monetizable: e.target.checked })} />
+                  <span className="toggle-track"><span className="toggle-knob" /></span><span>I intend to monetize this track (e.g., Spotify, YouTube)</span>
+                </label>
+              </div>
+            </div>
+
+            <p className="hint" style={{ marginTop: "16px" }}>
+              Read the <Link href="/legal/terms" className="more-btn">Terms</Link> and the <Link href="/legal/dmca" className="more-btn">Copyright policy</Link>.
             </p>
           </section>
 

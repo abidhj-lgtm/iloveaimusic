@@ -1,5 +1,3 @@
-// src/components/track-island.tsx
-
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -15,11 +13,18 @@ import { usePlayer } from "@/lib/player";
 import { useTrackThumb, SourceBadge, LyricsView, CommentsPanel, CompactCard } from "@/components/track-card";
 import { Avatar, SmartImg, CopyButton, ConfirmDialog, EmptyState } from "@/components/ui";
 import { ReportDialog } from "@/components/report-dialog";
-import { ytEmbed } from "@/lib/youtube";
 import { AddToPlaylistButton } from "@/components/playlist-ui";
 import { toPlayerTrack } from "@/components/player/track-registry";
 import { copyText, blip, formatCount, formatDuration, timeAgo } from "@/lib/utils";
 import { getAutoplayEnabled } from "@/lib/autoplay";
+
+/** Mirrors the canonical slug logic in /[handle]/[slug]/page.tsx. */
+function slugify(title: string): string {
+  return String(title ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+function canonicalTrackPath(track: { slug?: string | null; title: string }, handle?: string | null): string {
+  return `/${handle || "unknown"}/${track.slug || slugify(track.title)}`;
+}
 
 function useGate() {
   const { currentUser } = useStore();
@@ -53,9 +58,9 @@ export function TrackActions({ trackId, plays }: { trackId: string; plays?: numb
   const owner = currentUser?.id === track.userId;
   const isThis = player.track?.id === track.id;
   const playing = isThis && player.playing;
-  const related = state.tracks.filter((t) => t.userId === track.userId && t.id !== track.id).map((t) => t.id);
-  const queue = [track.id, ...related];
-  const path = `/track/${track.id}`;
+
+  // Canonical everywhere: /{handle}/{slug}, never /track/{id}.
+  const path = canonicalTrackPath(track as any, artist?.handle);
 
   // 🔊 Convert store Track → PlayerTrack (resolves audioKey/audioPath into audioUrl)
   const playableQueue = [track, ...state.tracks.filter((t) => t.userId === track.userId && t.id !== track.id)]
@@ -103,7 +108,7 @@ export function TrackActions({ trackId, plays }: { trackId: string; plays?: numb
           onClick={() => { if (gate("save music", path)) { toggleSave(track.id); toast.push({ kind: "ok", msg: saved ? "Removed from saved." : "Saved to your collection." }); } }}
         >
           <span className="save-ico">
-            <Bookmark size={17} fill={saved ? "currentColor" : "none"} />
+            <Bookmark size={17} fill={liked ? "currentColor" : "none"} />
           </span>
           <span>{saved ? "Saved" : "Save"}</span>
         </button>
@@ -147,7 +152,7 @@ export function TrackCoverIsland({ trackId }: { trackId: string }) {
   if (!track) return null;
   const isThis = player.track?.id === track.id;
   const playing = isThis && player.playing;
-  const related = state.tracks.filter((t) => t.userId === track.userId && t.id !== track.id).map((t) => t.id);
+
   return (
     <div className={`hero-cover${playing ? " spinning-glow" : ""}`}>
       <SmartImg src={src} fallback={fallback} alt={`Cover art for ${track.title}`} className="hero-cover-img" priority sizes="50vw" width={640} height={640} />
@@ -168,13 +173,20 @@ export function TrackCoverIsland({ trackId }: { trackId: string }) {
   );
 }
 
-export function TrackEmbed({ trackId, youtubeId, autoplay = false }: { trackId: string; youtubeId: string; autoplay?: boolean }) {
+export function TrackEmbed({ trackId, youtubeId, autoplay = false, nextHref }: {
+  trackId: string; youtubeId: string; autoplay?: boolean; nextHref?: string | null;
+}) {
   const player = usePlayer();
+  const router = useRouter();
   const containerRef = useRef<HTMLDivElement>(null);
   const ytPlayerRef = useRef<any>(null);
   const hasCountedRef = useRef(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const trackingRef = useRef(false);
+
+  // Read through a ref so the YT callback never captures a stale href.
+  const nextHrefRef = useRef<string | null>(nextHref ?? null);
+  useEffect(() => { nextHrefRef.current = nextHref ?? null; }, [nextHref]);
 
   const active = player.track?.id === trackId && player.playing;
 
@@ -224,6 +236,7 @@ export function TrackEmbed({ trackId, youtubeId, autoplay = false }: { trackId: 
           onReady: (event: any) => {
             if (autoplay) {
               try { event.target.unMute(); } catch {}
+              try { event.target.playVideo(); } catch {}
               if (beginTracking(event.target)) startPoll(event.target);
             }
           },
@@ -255,9 +268,13 @@ export function TrackEmbed({ trackId, youtubeId, autoplay = false }: { trackId: 
               stopFinishTracking();
               trackingRef.current = false;
               hasCountedRef.current = false;
-              if (getAutoplayEnabled()) {
-                try { player.playNext(); } catch {}
-              }
+
+              // This embed is a separate YT instance from the dock's engine,
+              // so it can't advance the dock queue. Navigate instead and let
+              // the next page's embed autoplay itself via ?autoplay=true.
+              // (player.playNext() never existed — the TypeError was swallowed.)
+              const href = nextHrefRef.current;
+              if (getAutoplayEnabled() && href) router.push(href);
             }
           }
         }
@@ -328,7 +345,8 @@ export function TrackRelated({ trackId }: { trackId: string }) {
   return (
     <section className="section seo-section" id="more">
       <h2 className="section-title"><Headphones size={18} />More from {artist.name}</h2>
-      <div className="grid3">{more.map((t) => <CompactCard key={t.id} track={t} queue={[track.id, ...more.map((x) => x.id)]} />)}</div>
+      {/* CompactCard expects Track[], not string[] */}
+      <div className="grid3">{more.map((t) => <CompactCard key={t.id} track={t} queue={[track, ...more]} />)}</div>
     </section>
   );
 }
@@ -357,9 +375,8 @@ function SidebarTrackCard({ track, artistHandle }: { track: any; artistHandle: s
   const { src, fallback } = useTrackThumb(track);
   const artist = userById(track.userId);
   const isThis = player.track?.id === track.id;
-  
-  const safeSlug = track.slug || track.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  const trackUrl = `/${artistHandle || 'unknown'}/${safeSlug}`;
+
+  const trackUrl = canonicalTrackPath(track, artistHandle);
 
   return (
     <Link href={trackUrl} className="sidebar-track-card">
@@ -385,19 +402,19 @@ export function ReportTrackButton({ trackId, trackTitle }: { trackId: string; tr
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button 
-        className="btn btn-ghost btn-sm" 
+      <button
+        className="btn btn-ghost btn-sm"
         onClick={() => setOpen(true)}
         style={{ flexShrink: 0 }}
       >
         Report this track
       </button>
       {open && typeof window !== "undefined" && (
-        <ReportDialog 
-          open={open} 
-          onClose={() => setOpen(false)} 
-          trackId={trackId} 
-          targetLabel={trackTitle} 
+        <ReportDialog
+          open={open}
+          onClose={() => setOpen(false)}
+          trackId={trackId}
+          targetLabel={trackTitle}
         />
       )}
     </>
@@ -440,8 +457,11 @@ export function TrackClientOnly({ trackId }: { trackId: string }) {
   const isThis = player.track?.id === track.id;
   const playing = isThis && player.playing;
   const more = state.tracks.filter((t) => t.userId === track.userId && t.id !== track.id).slice(0, 6);
-  const queue = [track.id, ...more.map((t) => t.id)];
-  const path = `/track/${track.id}`;
+  const path = canonicalTrackPath(track as any, artist?.handle);
+
+  // 🔊 This was missing — the button below referenced an undefined variable.
+  const playableQueue = [track, ...state.tracks.filter((t) => t.userId === track.userId && t.id !== track.id)]
+    .map((t) => toPlayerTrack(t, userById(t.userId)));
 
   return (
     <div className="detail-page">
@@ -449,7 +469,7 @@ export function TrackClientOnly({ trackId }: { trackId: string }) {
       <div className="track-hero fade-up">
         <div className={`hero-cover${playing ? " spinning-glow" : ""}`}>
           <SmartImg src={src} fallback={fallback} alt={`Cover art for ${track.title}`} className="hero-cover-img" priority sizes="50vw" width={640} height={640} />
-          <button className="hero-play" onClick={() => (isThis ? player.toggle() : player.playTrack(track, queue))} aria-label={playing ? "Pause" : "Play"}>
+          <button className="hero-play" onClick={() => (isThis ? player.toggle() : player.playQueue(playableQueue, 0))} aria-label={playing ? "Pause" : "Play"}>
             {isThis && player.buffering ? <Loader2 size={30} className="spin" /> : playing ? <Pause size={30} fill="currentColor" /> : <Play size={30} fill="currentColor" className="nudge" />}
           </button>
         </div>
@@ -468,7 +488,7 @@ export function TrackClientOnly({ trackId }: { trackId: string }) {
             <span><MessageCircle size={14} /><strong>{commentsFor(track.id).length}</strong> comments</span>
           </div>
           <div className="big-actions">
-        <button className="btn btn-brand" onClick={() => (isThis ? player.toggle() : player.playQueue(playableQueue, 0))}>
+            <button className="btn btn-brand" onClick={() => (isThis ? player.toggle() : player.playQueue(playableQueue, 0))}>
               {playing ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}<span>{playing ? "Pause" : "Play track"}</span>
             </button>
             <button className={`btn btn-ghost icon-label${liked ? " liked" : ""}`} onClick={() => { if (gate("like music", path)) toggleLike(track.id); }}>

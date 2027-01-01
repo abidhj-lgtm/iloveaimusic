@@ -1,3 +1,5 @@
+// src/app/api/tracks/[id]/[action]/route.ts
+
 import { NextRequest } from "next/server";
 import { getRepo, resolveTrackId } from "@/server/store";
 import { ipHash } from "@/server/crypto";

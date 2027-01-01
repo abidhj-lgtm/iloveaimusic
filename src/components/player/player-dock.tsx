@@ -1,3 +1,5 @@
+// src/components/player/player-dock.tsx
+
 "use client";
 
 /* ══════════════════════════════════════════════════════════════

@@ -1,3 +1,5 @@
+// src/app/track/[id]/opengraph-image.tsx
+
 export const runtime = "nodejs";
 
 import { ImageResponse } from "next/og";

@@ -1,3 +1,5 @@
+// src/app/api/tracks/[id]/route.ts
+
 import { NextRequest } from "next/server";
 import { getTrackBundle, assertTrackOwner } from "@/server/content-service";
 import { trackPatchSchema, firstIssue } from "@/server/validation";
@@ -48,6 +50,12 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (p.instrumental !== undefined) { patch.instrumental = p.instrumental; if (p.instrumental) patch.lyrics = ""; }
   if (p.lyrics !== undefined && !p.instrumental) patch.lyrics = p.lyrics;
   if (p.duration !== undefined) patch.duration = p.duration ?? null;
+  
+  // Provenance fields
+  if ((p as any).license !== undefined) patch.license = (p as any).license;
+  if ((p as any).aiTool !== undefined) patch.ai_tool = (p as any).aiTool;
+  if ((p as any).humanContribution !== undefined) patch.human_contribution = (p as any).humanContribution;
+  if ((p as any).explicit !== undefined) patch.explicit = (p as any).explicit;
 
   try {
     const repo = getRepo();

@@ -1,3 +1,5 @@
+// src/server/content-service.ts
+
 import "server-only";
 import { getRepo, resolveProfileId, resolveTrackId, toClientTrack, toClientComment, toPublicProfile, type ClientTrack, type ClientComment, type TrackRow, type ProfileRow } from "./store";
 import { CATALOG_ARTISTS, CATALOG_TRACKS, CATALOG_COMMENTS, CATALOG_LIKES, CATALOG_FOLLOWS } from "@/lib/catalog";

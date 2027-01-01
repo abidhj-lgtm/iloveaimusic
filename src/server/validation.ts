@@ -49,7 +49,13 @@ const trackBase = z.object({
   lyrics: z.string().trim().max(5000).default(""),
   instrumental: z.boolean().default(false),
   duration: z.number().min(0).max(24 * 3600).optional(),
-  rightsAttested: z.literal(true, { errorMap: () => ({ message: "You must confirm you have the rights to this music." }) })
+  rightsAttested: z.literal(true, { errorMap: () => ({ message: "You must confirm you have the rights to this music." }) }),
+  license: z.enum(["all_rights_reserved", "cc_by", "cc_by_sa", "cc_by_nc", "cc0", "commercial_ok"]).default("all_rights_reserved"),
+  aiTool: z.enum(["unspecified", "suno", "udio", "stable_audio", "musicgen", "riffusion", "aiva", "custom", "browser_synth", "none"]).default("unspecified"),
+  humanContribution: z.string().trim().max(300).default(""),
+  explicit: z.boolean().default(false),
+  thirdPartySamples: z.boolean().default(false),
+  monetizable: z.boolean().default(false)
 });
 
 type TrackShape = z.infer<typeof trackBase>;

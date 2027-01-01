@@ -1,3 +1,5 @@
+// src/app/api/tracks/[id]/play/route.ts
+
 import { NextRequest } from "next/server";
 import { SUPABASE_URL, SUPABASE_KEY } from "@/server/env";
 import { ok, fail } from "@/server/http";

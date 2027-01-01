@@ -1,3 +1,5 @@
+// src/lib/catalog.ts
+
 import type { Track, User, Comment, Like, Follow } from "./types";
 
 const T = (iso: string) => Date.parse(iso);

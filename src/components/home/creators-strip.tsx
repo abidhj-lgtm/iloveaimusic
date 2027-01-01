@@ -1,3 +1,5 @@
+// src/components/home/creators-strip.tsx
+
 import Link from "next/link";
 import { Users, BadgeCheck, Star } from "lucide-react";
 import { avatarUrl } from "@/lib/covers";

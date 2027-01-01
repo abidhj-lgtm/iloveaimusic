@@ -1,3 +1,5 @@
+// src/components/track-trust.tsx
+
 "use client";
 
 import React, { useState } from "react";

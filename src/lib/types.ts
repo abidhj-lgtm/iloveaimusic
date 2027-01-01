@@ -98,4 +98,11 @@ export interface TrackInput {
   lyrics: string;
   instrumental: boolean;
   duration?: number;
+  rightsAttested: true;
+  license?: string;
+  aiTool?: string;
+  humanContribution?: string;
+  explicit?: boolean;
+  thirdPartySamples?: boolean;
+  monetizable?: boolean;
 }

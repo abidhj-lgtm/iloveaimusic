@@ -1,3 +1,5 @@
+// src/components/track-autoplay.tsx
+
 "use client";
 
 import { useEffect, useRef } from "react";

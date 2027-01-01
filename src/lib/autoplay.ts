@@ -1,3 +1,5 @@
+// src/lib/autoplay.ts
+
 "use client";
 
 const AUTOPLAY_KEY = "iloveai:autoplay";

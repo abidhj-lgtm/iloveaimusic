@@ -1,3 +1,5 @@
+// src/app/playlist/[id]/page.tsx
+
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";

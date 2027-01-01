@@ -1,3 +1,5 @@
+// src/server/home-data.ts
+
 import "server-only";
 import { SUPABASE_URL, SUPABASE_KEY, DB_MODE } from "./env";
 

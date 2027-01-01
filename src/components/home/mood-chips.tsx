@@ -1,3 +1,5 @@
+// src/components/home/mood-chips.tsx
+
 "use client";
 
 import React from "react";

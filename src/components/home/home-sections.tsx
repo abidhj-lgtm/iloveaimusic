@@ -1,3 +1,5 @@
+// src/components/home/home-sections.tsx
+
 "use client";
 
 import { useEffect, useRef, useState, useMemo } from "react";

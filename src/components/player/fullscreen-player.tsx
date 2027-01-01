@@ -1,3 +1,5 @@
+// src/components/player/fullscreen-player.tsx
+
 "use client";
 
 /* ══════════════════════════════════════════════════════════════

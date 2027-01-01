@@ -1,3 +1,5 @@
+// src/lib/player.tsx
+
 "use client";
 
 /* ══════════════════════════════════════════════════════════════
@@ -29,6 +31,7 @@ export interface PlayerTrack {
   title: string;
   artist: string;
   handle: string;
+  slug?: string; // <-- Added for autoplay navigation
   coverSeed: string;
   coverPalette: number;
   source: PlayerSource;
@@ -66,6 +69,7 @@ interface PlayerCtx {
   playTrack(t: PlayerTrack, startAt?: number): void;
   playQueue(tracks: PlayerTrack[], startIndex?: number, startAt?: number): void;
   setupQueue(tracks: PlayerTrack[], startIndex?: number): void; // Loads queue without autoplay
+  syncQueue(tracks: PlayerTrack[], primaryId: string): void;    // Tops up queue mid-playback
   toggle(): void;
   next(): void;
   prev(): void;
@@ -200,16 +204,33 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const advance = useCallback((manual: boolean) => {
     const { queue, index, repeat, shuffle } = liveRef.current;
     if (!queue.length) return;
+
     let ni: number;
     if (shuffle && queue.length > 1) {
       do { ni = Math.floor(Math.random() * queue.length); } while (ni === index);
     } else {
       ni = index + 1;
       if (ni >= queue.length) {
-        if (repeat === "all") ni = 0;
-        else { setPlaying(false); saveSession(); return; }
+        // Autoplay ON wraps past the last track instead of stopping.
+        if (repeat === "all" || (!manual && getAutoplayEnabled())) {
+          ni = 0;
+        } else {
+          setPlaying(false);
+          saveSession();
+          return;
+        }
       }
     }
+
+    const nextTrack = queue[ni];
+    if (nextTrack?.handle && nextTrack?.slug) {
+      try {
+        window.dispatchEvent(new CustomEvent("iloveai:autoplay-next", {
+          detail: { handle: nextTrack.handle, slug: nextTrack.slug }
+        }));
+      } catch { /* navigation is best-effort */ }
+    }
+
     historyRef.current.push(index);
     intentRef.current = { autoplay: true, context: manual ? "player" : "autoplay" };
     loadSeqRef.current += 1;
@@ -425,12 +446,39 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setLoadNonce((n) => n + 1);
   }, []);
 
+  /**
+   * Swap in an authoritative queue while a track is already sounding.
+   * Deliberately does NOT bump loadNonce: the load effect keys on
+   * [track?.id, loadNonce, ready], so an unchanged id means no reload
+   * and no audible restart.
+   */
+  const syncQueue = useCallback((tracks: PlayerTrack[], primaryId: string) => {
+    const clean = (tracks ?? []).filter((t) => t && t.id);
+    if (!clean.length) return;
+    const live = liveRef.current;
+    const activeId = live.track?.id ?? primaryId;
+
+    // Already a healthy queue containing the active track — leave it alone.
+    if (live.queue.length > 1 && live.queue.some((t) => t.id === activeId)) return;
+
+    const finalQueue = clean.some((t) => t.id === activeId) || !live.track
+      ? clean
+      : [live.track, ...clean];
+
+    const i = Math.max(0, finalQueue.findIndex((t) => t.id === activeId));
+    setQueue(finalQueue);
+    setIndex(i);
+  }, []);
+
   const playTrack = useCallback((t: PlayerTrack, startAt = 0) => playQueue([t], 0, startAt), [playQueue]);
 
   const toggle = useCallback(() => {
     if (!liveRef.current.track) return;
     if (liveRef.current.playing) pauseInternal();
-    else playInternal();
+    else {
+      intentRef.current = { autoplay: true, context: "player" };
+      playInternal();
+    }
   }, [pauseInternal, playInternal]);
 
   const nextAction = useCallback(() => advance(true), [advance]);
@@ -579,7 +627,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<PlayerCtx>(() => ({
     ready, track, queue, index, playing, buffering, time, duration,
     volume, muted, repeat, shuffle, error, hasQueue: queue.length > 0,
-    playTrack, playQueue, setupQueue, toggle, next: nextAction, prev: prevAction,
+    playTrack, playQueue, setupQueue, syncQueue, toggle, next: nextAction, prev: prevAction,
     seek, setVolume, toggleMute, cycleRepeat, toggleShuffle,
     queueAdd, removeFromQueue, clearQueue, attachEngine,
     reportTime, reportDuration, reportPlaying, reportEnded, reportBuffering, dismissError,
@@ -587,7 +635,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }), [
     ready, track, queue, index, playing, buffering, time, duration,
     volume, muted, repeat, shuffle, error, preview,
-    playTrack, playQueue, toggle, nextAction, prevAction, seek, setVolume,
+  playTrack, playQueue, setupQueue, syncQueue, toggle, nextAction, prevAction, seek, setVolume,
     toggleMute, cycleRepeat, toggleShuffle, queueAdd, removeFromQueue, clearQueue,
     attachEngine, reportTime, reportDuration, reportPlaying, reportEnded, reportBuffering, dismissError,
     startPreview, stopPreview

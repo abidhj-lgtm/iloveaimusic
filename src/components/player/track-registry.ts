@@ -1,3 +1,5 @@
+//  src/components/player/track-registry.ts
+
 /* ══════════════════════════════════════════════════════════════
    Track metadata registry + normalizer.
    Pure module (no "use client") — importable from server and client.
@@ -52,6 +54,8 @@ export function toPlayerTrack(t: Record<string, any>, artist?: { name?: string; 
     title: String(t?.title ?? "Untitled"),
     artist: String(artist?.name ?? t?.artistName ?? "Unknown artist"),
     handle: String(artist?.handle ?? t?.artistHandle ?? "unknown"),
+    slug: String(t?.slug ?? "") ||
+      String(t?.title ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
     coverSeed: String(t?.coverSeed ?? t?.cover_seed ?? t?.id ?? "seed"),
     coverPalette: Number(t?.coverPalette ?? t?.cover_palette ?? 0),
     source,

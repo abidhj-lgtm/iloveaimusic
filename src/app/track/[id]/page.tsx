@@ -1,7 +1,6 @@
-// src/app/track/[id]/page.tsx
-
 import { redirect, notFound } from "next/navigation";
 import { getRepo } from "@/server/store";
+import { trackSlug } from "@/lib/slugs";
 
 export const dynamic = "force-dynamic";
 
@@ -15,15 +14,14 @@ export default async function OldTrackRedirect({ params }: { params: Promise<{ i
 
   if (!track || track.deleted_at) return notFound();
 
-  // Get the artist's handle
+  // Get the artist's current handle
   const profile = await repo.findProfileById(track.user_id);
   if (!profile) return notFound();
 
-  // Generate the new canonical URL (safely)
-  const safeTitle = track.title || "track";
-  const slug = track.slug || safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  // Generate the current canonical URL
+  const slug = trackSlug(track.title);
   const newUrl = `/${profile.handle}/${slug}`;
 
-  // 308 Permanent Redirect
+  // 308 Permanent Redirect (tells search engines to transfer all SEO value)
   redirect(newUrl);
 }

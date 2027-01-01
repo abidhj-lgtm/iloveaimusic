@@ -1,3 +1,5 @@
+// src/lib/audioGen.ts
+
 import type { PresetName } from "./types";
 import { mulberry32, hashString } from "./utils";
 import { getMedia, putMedia } from "./idb";

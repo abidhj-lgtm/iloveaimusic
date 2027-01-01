@@ -2,7 +2,7 @@
 
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, Wand2, BookOpen, Music2, Clock, Disc3, Headphones, Activity, GitBranch } from "lucide-react";
 import { absoluteDate, trackTags, isoDuration } from "@/lib/catalog";
 import { 
@@ -133,9 +133,18 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
   if (!profile) return notFound();
   
   const tracks = await repo.tracksByUser(profile.id);
-  const track = tracks.find((t) => (t.slug && t.slug === slug) || t.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') === slug);
+  const track = tracks.find((t) => {
+    const tSlug = t.slug || t.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    return tSlug === slug;
+  });
 
   if (!track || track.deleted_at) return notFound();
+
+  // SEO Superpower: If the track was renamed, redirect to the new correct slug
+  const currentSlug = track.slug || track.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (currentSlug !== slug) {
+    redirect(`/${profile.handle}/${currentSlug}`);
+  }
 
   const publicId = track.legacy_id ?? track.id;
   const data = await load(publicId);
@@ -218,6 +227,11 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
 
   const isYouTube = t.source === "youtube" && !!t.youtubeId;
 
+  const upNext = related[0];
+  const nextHref = upNext
+    ? `/${artist.handle}/${upNext.slug || upNext.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}?autoplay=true`
+    : null;
+
   return (
     <div className="detail-page">
       {/* ── QUEUE SYNC: Ensures "Up next" tracks are queued. Plays if shouldAutoplay is true. ── */}
@@ -233,7 +247,7 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
       {/* ── FULL-WIDTH YOUTUBE HERO (sits outside the grid) ── */}
       {isYouTube && (
         <div className="hero-youtube-full fade-up">
-          <TrackEmbed trackId={t.id} youtubeId={t.youtubeId!} autoplay={shouldAutoplay} />
+          <TrackEmbed trackId={t.id} youtubeId={t.youtubeId!} autoplay={shouldAutoplay} nextHref={nextHref} />
         </div>
       )}
 

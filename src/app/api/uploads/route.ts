@@ -1,3 +1,5 @@
+// src/app/api/uploads/route.ts
+
 import { NextRequest } from "next/server";
 import { storeUpload, type MediaKind } from "@/server/media";
 import { resolveSession } from "@/server/session";

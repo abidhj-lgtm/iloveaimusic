@@ -19,6 +19,7 @@ import { avatarUrl, coverUrl } from "@/lib/covers";
 import { formatCount, timeAgo } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/ui";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
+import { trackSlug } from "@/lib/slugs";
 
 /* ══════════════ types ══════════════ */
 
@@ -708,7 +709,7 @@ function CreatorDrawer({ id, canDestroy, onClose, onCreatorAction, onTrackAction
                     </div>
                   </div>
                   <div className="adm-row-actions">
-                    <Link className="adm-mini" href={`/track/${t.publicId}`} target="_blank" aria-label="Open track"><ExternalLink size={12} /></Link>
+                    <Link className="adm-mini" href={`/${t.artistHandle}/${trackSlug(t.title)}`} target="_blank" aria-label="Open track"><ExternalLink size={12} /></Link>
                     {canDestroy && t.state !== "deleted" && (
                       <button className="adm-mini" onClick={() => onTrackAction(t, t.state === "hidden" ? "publish" : "hide")} aria-label={t.state === "hidden" ? "Publish" : "Hide"}>
                         {t.state === "hidden" ? <Eye size={12} /> : <EyeOff size={12} />}
@@ -816,7 +817,7 @@ function TrackDrawer({ track, canDestroy, onClose, onAction }: {
         </div>
 
         <div className="adm-drawer-foot">
-          <Link className="adm-btn" href={`/track/${track.publicId}`} target="_blank"><ExternalLink size={13} /> Open</Link>
+          <Link className="adm-btn" href={`/${track.artistHandle}/${trackSlug(track.title)}`} target="_blank"><ExternalLink size={13} /> Open</Link>
           <Link className="adm-btn" href={`/profile/${track.artistHandle}`} target="_blank"><Users size={13} /> Artist</Link>
           {canDestroy && (
             <>
@@ -3283,7 +3284,7 @@ useEffect(() => {
                           <td style={{ color: "var(--muted)", fontSize: 12, whiteSpace: "nowrap" }}>{timeAgo(t.createdAt)}</td>
                           <td onClick={(e) => e.stopPropagation()}>
                             <div className="adm-row-actions">
-                              <Link className="adm-mini" href={`/track/${t.publicId}`} target="_blank" aria-label={`Open ${t.title}`}><ExternalLink size={12} /></Link>
+                              <Link className="adm-mini" href={`/${t.artistHandle}/${trackSlug(t.title)}`} target="_blank" aria-label={`Open ${t.title}`}><ExternalLink size={12} /></Link>
                               {canDestroy && t.state !== "deleted" && (
                                 <button className="adm-mini" onClick={() => trackAction(t, t.state === "hidden" ? "publish" : "hide")} aria-label={t.state === "hidden" ? "Publish" : "Hide"}>
                                   {t.state === "hidden" ? <Eye size={12} /> : <EyeOff size={12} />}

@@ -1,3 +1,5 @@
+// src/lib/youtube.ts
+
 declare global {
   interface Window { YT?: any; onYouTubeIframeAPIReady?: () => void }
 }
